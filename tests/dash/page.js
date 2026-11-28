@@ -128,6 +128,28 @@ check("ended by you (exit 0), its tmux session up: off, not attention; Restart i
     && l.why === "Ended by you (exit 0); its tmux session is still up. Restart in tmux starts it again; Off closes the session."
     && t.group === "attention" && t.label === "Claude ended";
 })()`);
+check("an action of asctl's running (its marker): Starting, Stopping or Restarting in place of its state, never attention", `(() => {
+  const a = look({ state: "tmux up, claude ended", mark: "starting" }), b = look({ state: "on", status: "idle", mark: "stopping" }),
+    c = look({ state: "ended by a signal (143), tmux up", mark: "restarting" }), d = look({ state: "ended by a signal (143), tmux up", mark: "" });
+  return a.label === "Starting…" && a.group === "on" && a.dot === "busy" && a.why === "asctl is starting it: its claude is not up yet."
+    && b.label === "Stopping…" && b.group === "off" && b.dot === "busy" && b.why === "asctl is turning it off."
+    && c.label === "Restarting…" && c.group === "on" && c.why === "asctl is restarting it, on the same conversation: its claude is not up yet."
+    && d.label === "Ended unexpectedly" && d.group === "attention" || JSON.stringify([a, b, c, d]);
+})()`);
+check("while an action of asctl's runs on it: every control of its sheet waits, its Status says what runs", `(() => {
+  const d = document, all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { this.on = f; } });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  try {
+    const e = { id4: "0010", name: "m", tmux: "m-0010", cwd: "${HOME}/m", state: "on", status: "idle", claudes: 1, rc: true, rc_live: true };
+    const marked = favSheet(Object.assign({}, e, { mark: "stopping" })).flatMap(all), free = favSheet(Object.assign({}, e, { mark: "" })).flatMap(all);
+    const btns = (xs) => xs.filter((x) => x.tag === "button");
+    const status = marked.find((x) => x.dataset.k === "Status");
+    return btns(marked).length > 3 && btns(marked).every((b) => b.disabled === true) && btns(free).some((b) => b.disabled === false)
+      && status.textContent === "Stopping…" || JSON.stringify(btns(marked).map((b) => [b.textContent, b.disabled]));
+  } finally { document = d; }
+})()`);
 check("a Duplicate: its conversation, not its name; Restart in tmux named", `(() => { const l = look({ state: "duplicate" });
   return l.label === "Duplicate" && l.group === "attention" && !/its name/.test(l.why) && /Restart in tmux ends them all and starts one/.test(l.why); })()`);
 // restartActs and pastSheet with a tiny DOM of plain objects (tag, text, class, children, dataset), so

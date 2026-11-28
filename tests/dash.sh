@@ -585,6 +585,13 @@ state | jq -e '.favorites[0].busy | test("is working")' >/dev/null && ok "state:
 rm -f "$HOME/fake-busy"; flagged
 [ "$(post '{"action":"off","id":"'"$id"'","tmux":"'"$TM"'"}' | tail -1)" = 200 ] && ok "off" || bad "off" "off failed"
 state | jq -e '.favorites[0].state == "off"' >/dev/null && ok "state: off" || bad "state: off" "state: not off"
+# an action of asctl's running on it: its marker (asc/cli.py mark_of), here one of this shell's
+MD="$HOME/.local/state/agent-session-control/mark"; mkdir -p "$MD"
+mkm() { printf '{"word":"stopping","pid":%s,"start":"%s","at":%s}\n' "$1" "$(awk '{sub(/.*\) /, ""); print $20}' /proc/$$/stat)" "$(date +%s)" > "$MD/$id"; }
+mkm $$; sm=$(state); sleep 0 & dp=$!; wait "$dp"; mkm "$dp"
+jq -e '.favorites[0] | .mark == "stopping" and .state == "off"' <<<"$sm" >/dev/null && state | jq -e '.favorites[0].mark == ""' >/dev/null \
+	&& ok "state: an action of asctl's running on it, beside its state; none once that asctl ended" || bad "state: an action of asctl's running on it, beside its state; none once that asctl ended" "mark: $(jq -c '.favorites[0] | {state, mark}' <<<"$sm")"
+rm -f "$MD/$id"
 [ "$(post '{"action":"mode","id":"'"$id"'","tmux":"'"$TM"'","mode":"skip"}' | tail -1)" = 400 ] && ok "mode skip from the page: refused" || bad "mode skip from the page: refused" "mode skip from the page accepted"
 [ "$(jq -r ".entries[\"$id\"].mode" "$HOME/.local/state/agent-session-control/registry.json")" = auto ] && ok "the mode stayed auto" || bad "the mode stayed auto" "the mode changed"
 [ "$(post '{"action":"mode","id":"'"$id"'","tmux":"'"$TM"'","mode":"manual"}' | tail -1)" = 200 ] && ok "mode manual from the page" || bad "mode manual from the page" "mode manual failed"

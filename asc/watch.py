@@ -379,7 +379,8 @@ def _restart(e, ex, proof, run):
         last = e.get("auto_restarted") if type(e.get("auto_restarted")) is int else 0
         _set(e, {}, {"auto_restarted": int(time.time()), "auto_restarted_prev": last})
     try:
-        r = cli._on(e["id4"], False, loud=False, pane=panes[0]["pane_id"], pane_pid=ex[3], starting=starting)
+        with cli.action_mark(e["id4"], "restarting"):  # the page shows Restarting, not Starting
+            r = cli._on(e["id4"], False, loud=False, pane=panes[0]["pane_id"], pane_pid=ex[3], starting=starting)
     except registry.RegistryError as x:
         if not run["restarted"]:
             return str(x)

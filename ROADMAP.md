@@ -13,7 +13,8 @@ Built:
   its folder, with the same conversation resumed. A busy session is not turned off unless
   forced. Rename works while it runs; a restart only while it is idle. Restart in tmux brings
   a favorite back to one claude in its own tmux session: one that runs elsewhere, two or more
-  holding its conversation, or one that ended with its tmux session still up.
+  holding its conversation, or one that ended with its tmux session still up. While one of
+  these runs, the dashboard says Starting, Stopping or Restarting, not that something ended.
 - **Remote control.** A favorite's claude.ai session follows its name; asctl says the title
   changed only when Claude Code confirms it, and `asctl rc ID renew` gives it a new claude.ai
   session when the old one does not take it.

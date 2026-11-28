@@ -2563,7 +2563,7 @@ rec 0 $((now - 100)) "$B" 1; watch
 [ "$(wanted)" = true ] && [ "$(offs)" = 0 ] && ok "exit 0 at the second of its last On: not taken for an Off" || bad "exit 0 at the second of its last On: not taken for an Off" "at last_on: want_on $(wanted), $(last off)"
 rec 143 "$now" "$B" 1; watch
 [ "$(wanted)" = true ] && [ "$(offs)" = 0 ] && ok "exit 143 (a signal) in this boot: not taken for an Off" || bad "exit 143 (a signal) in this boot: not taken for an Off" "143: want_on $(wanted), $(last off)"
-rec 0 $((now - 50)) "$B" 1; watch
+rec 0 $((now - 50)) "$B" "$(tm list-panes -s -t "=xo-$ix" -F '#{pane_pid}')"; watch  # its own pane's record, as the list shows only that
 [ "$(wanted)" = false ] && [ "$(jqe ".entries[\"$ix\"].last_off")" = $((now - 50)) ] && [ "$(offs)" = 1 ] \
 	&& last off | jq -r .text | seen -xF "its claude was ended in its pane (exit 0: /exit or Ctrl-C), not by asctl: no longer wanted on" \
 	&& asctl list | seen -E "^$ix  xo-$ix +tmux up, claude ended \(0\)" \
@@ -2703,7 +2703,125 @@ asctl off "$ir" --force >/dev/null
 asctl forget "$ir" >/dev/null; rm -f "$(tfile "$RT")"; rm -rf "${SD:?}/rc/$ir"
 }
 
-run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title
+case_marks() {
+echo "== Starting, Stopping and Restarting: shown only while asctl's own On, Off, restart or trust runs"
+server_up
+MK=cccccccc-dddd-4eee-8fff-000000000031
+printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$W" "$MK" > "$(tnew "$MK" "$W")"
+asctl fav "$MK" --name mk >/dev/null || stop "a favorite for marks"
+im=$(jq -r --arg s "$MK" '.entries[] | select(.session_id == $s) | .id4' "$REG")
+# What asctl list shows as the state of favorite ID, now.
+stateof() { asctl list | sed -nE "s/^$1  [^ ]+ +(.*[^ ]) +mode=.*/\1/p"; }
+# The states of favorite ID while CMD... runs, one look every 0.1 s (poll, at most 60 s), each
+# change once, in $T/mk-states (every look in $T/mk-raw, the last one after CMD ended; CMD's
+# output in $T/mk-out).
+# shellcheck disable=SC2329  # run only through poll
+mk_look() { stateof "$mk_id" >> "$T/mk-states"; ! kill -0 "$mk_p" 2>/dev/null; }
+during() {
+	mk_id=$1; shift; : > "$T/mk-states"; "$@" > "$T/mk-out" 2>&1 & mk_p=$!
+	poll 60 mk_look || stop "an action of marks ended within 60 s"
+	wait "$mk_p"; cp "$T/mk-states" "$T/mk-raw"; uniq "$T/mk-raw" > "$T/mk-states"
+}
+states() { paste -sd '|' "$T/mk-states"; }
+printf '3\n' > "$HOME/fake-slow-start"; : > "$HOME/fake-slow-term"
+during "$im" asctl on "$im"; cm=$(claude_in "mk-$im") || stop "a claude for marks"
+seen -x starting "$T/mk-states" && ! seen -E "tmux up|ended|waiting" "$T/mk-states" && [ "$(stateof "$im")" = on ] \
+	&& ok "On: starting until its claude is up, never ended" || bad "On: starting until its claude is up, never ended" "on: $(states)"
+during "$im" asctl off "$im"
+seen -x stopping "$T/mk-states" && ! seen -E "tmux up|ended" "$T/mk-states" && [ "$(stateof "$im")" = off ] && ! [ -e "$SD/mark/$im" ] \
+	&& ok "Off: stopping while its claude ends (its session file gone first), never ended by a signal; the marker gone after" || bad "Off: stopping while its claude ends (its session file gone first), never ended by a signal; the marker gone after" "off: $(states)"
+asctl on "$im" >/dev/null; cm=$(claude_in "mk-$im") || stop "mk-<id> on again"
+during "$im" asctl restart "$im"; cn=$(claude_in "mk-$im") || stop "mk-<id> after its restart"
+seen -x restarting "$T/mk-states" && ! seen -E "^(starting|stopping)$|tmux up|ended" "$T/mk-states" && [ "$cn" != "$cm" ] \
+	&& ok "restart: restarting from start to end, never stopping then starting or ended; its own marker changes nothing it does" || bad "restart: restarting from start to end, never stopping then starting or ended; its own marker changes nothing it does" "restart: $(states) / $cm -> $cn / $(cat "$T/mk-out")"
+rm -f "$HOME/fake-slow-start" "$HOME/fake-slow-term"
+kill -TERM "$cn"; poll_gone 5 claude_now "mk-$im" >/dev/null || stop "the claude of marks ended by a signal"
+asctl list | seen -E "^$im  mk-$im +ended by a signal \(143\), tmux up " \
+	&& ok "a claude ended by a signal while no action runs: ended by a signal, never stopping" || bad "a claude ended by a signal while no action runs: ended by a signal, never stopping" "list: $(asctl list)"
+printf '143 %s %s 1\n' "$(date +%s)" "$(cat /proc/sys/kernel/random/boot_id)" > "$SD/exit/$im"
+asctl list | seen -E "^$im  mk-$im +tmux up, claude ended +mode=" \
+	&& ok "an exit record a pane no longer in its session wrote: not shown (a restart's old pane writes late)" || bad "an exit record a pane no longer in its session wrote: not shown (a restart's old pane writes late)" "list: $(asctl list)"
+asctl off "$im" >/dev/null
+python3 -I - "$REPO" "$im" <<'PY' && ok "a marker counts only while its asctl runs (its pid and process start) and for 120 s; only its own process removes it" || bad "a marker counts only while its asctl runs (its pid and process start) and for 120 s; only its own process removes it" "see above"
+import os, subprocess, sys, time
+sys.path.insert(0, sys.argv[1]); from asc import cli, registry
+id4 = sys.argv[2]; me, start = os.getpid(), cli._proc_start(os.getpid())
+put = lambda **k: registry.write_private(cli.mark_file(id4), dict({"word": "stopping", "pid": me, "start": start, "at": time.time()}, **k))
+put(); assert cli.mark_of(id4) == "stopping", cli.mark_of(id4)
+dead = subprocess.Popen(["true"]); dead.wait()
+put(pid=dead.pid); assert cli.mark_of(id4) == "", "a marker of an ended asctl counted"
+put(start="1"); assert cli.mark_of(id4) == "", "a marker of another process with its pid counted"
+put(start=None); assert cli.mark_of(id4) == "", "a marker with no process start counted"
+z = subprocess.Popen(["sleep", "0.1"]); zs = cli.live.proc_stat(z.pid)[2]; time.sleep(0.6)
+put(pid=z.pid, start=zs); zm = cli.mark_of(id4); z.wait(); assert zm == "", "a marker of an asctl that ended, not yet reaped, counted"
+put(at=time.time() - 121); assert cli.mark_of(id4) == "", "a marker past 120 s counted"
+put(at=time.time() - 115); assert cli.mark_of(id4) == "stopping", "a marker under 120 s not counted"
+put(at=time.time() + 60); assert cli.mark_of(id4) == "", "a marker from the future counted"
+put(word="ended"); assert cli.mark_of(id4) == "", "another word counted"
+put(pid=1); cli._unmark(id4); assert os.path.exists(cli.mark_file(id4)), "another process's marker removed"
+os.unlink(cli.mark_file(id4))
+PY
+python3 -I - "$REPO" "$im" <<'PY' && ok "an action's marker: written once nothing can refuse it, the outer action's word inside another, gone when done or ended" || bad "an action's marker: written once nothing can refuse it, the outer action's word inside another, gone when done or ended" "see above"
+import os, sys
+sys.path.insert(0, sys.argv[1]); from asc import cli, registry
+id4 = sys.argv[2]
+with cli.action_mark(id4, "restarting"):
+    assert cli.mark_of(id4) == "", "a marker before mark_now"
+    with cli.action_mark(id4, "stopping"):
+        cli.mark_now(id4)
+    assert cli.mark_of(id4) == "restarting", cli.mark_of(id4)
+    cli.mark_done(id4); assert cli.mark_of(id4) == "", "a marker after its claude came up"
+    cli.mark_now(id4); assert cli.mark_of(id4) == "", "a marker written again once done"
+assert not os.path.exists(cli.mark_file(id4))
+try:
+    with cli.action_mark(id4, "starting"):
+        cli.mark_now(id4); assert cli.mark_of(id4) == "starting"
+        raise RuntimeError("stop")
+except RuntimeError:
+    pass
+assert not os.path.exists(cli.mark_file(id4)), "a marker left by an action that failed"
+cli.mark_now(id4); assert not os.path.exists(cli.mark_file(id4)), "a marker written with no action"
+with registry.entry_lock(id4):
+    assert cli.mark_of(id4) == "", "a lock alone (rename, rc, the watcher) marked"
+PY
+python3 -I - "$REPO" "$im" <<'PY' && ok "a restart of claudes outside its tmux session and the watcher's restart: restarting" || bad "a restart of claudes outside its tmux session and the watcher's restart: restarting" "see above"
+import sys
+sys.path.insert(0, sys.argv[1]); from asc import cli, registry, watch
+id4 = sys.argv[2]; e = registry.find(registry.load(), id4); seen = []
+cli.copy_busy = lambda *a: ""
+cli.end_outside = lambda e, s, *a: seen.append(cli.mark_of(id4)) or "ended"
+cli._on = lambda *a, **k: 0
+with cli.action_mark(id4, "restarting"):
+    assert cli._restart_copies(e, [], [{"pid": 1, "pane": None}]) == 0
+assert seen == ["restarting"], seen
+def on(id4, *a, **k):
+    cli.mark_now(id4); seen.append(cli.mark_of(id4)); k["starting"](); return 0
+cli._on = on
+watch.tmuxctl.panes = lambda *a, **k: [{"pane_id": "%1", "pane_pid": 1}]
+assert watch._restart(e, (143, 0, "", 1), "proof", {"restarted": False}) == ""
+assert seen == ["restarting", "restarting"], seen
+PY
+# trust: from Enter until its claude is up, starting (its screen no longer shows the prompt)
+mkdir -p "$HOME/mkt"
+asctl new "$HOME/mkt" --name mkt >/dev/null; it=$(jq -r --arg c "$HOME/mkt" '[.entries[] | select(.cwd == $c) | .id4] | last // empty' "$REG")
+[ -n "$it" ] && [ "$(jqe ".entries[\"$it\"].awaiting_trust.mode")" = auto ] || stop "a favorite waiting at the trust prompt for marks"
+printf '3\n' > "$HOME/fake-slow-start"
+during "$it" asctl trust "$it"
+rm -f "$HOME/fake-slow-start"
+seen -x starting "$T/mk-states" && ! seen -x "waiting at a prompt" "$T/mk-states" && claude_now "mkt-$it" >/dev/null \
+	&& ok "trust: starting from Enter until its claude is up, never waiting at a prompt" || bad "trust: starting from Enter until its claude is up, never waiting at a prompt" "trust: $(states) / $(cat "$T/mk-out")"
+asctl off "$it" --force >/dev/null; asctl forget "$it" >/dev/null
+# Last, the check that waits out claude.ai's 10 s: a start's title sent while it shows on.
+asctl rc "$im" on >/dev/null; touch "$HOME/fake-title-silent"
+during "$im" asctl on "$im"
+rm -f "$HOME/fake-title-silent"
+# on in 5 looks or more of the title's 10 s (one look takes about 0.3 s here), not only in the one after it ended
+[ "$(grep -cx on "$T/mk-raw")" -ge 5 ] && seen -F "its claude.ai title not confirmed" "$T/mk-out" \
+	&& ok "starting ends once its claude is up: on while the start still sends its claude.ai title" || bad "starting ends once its claude is up: on while the start still sends its claude.ai title" "on with title: $(states) / $(cat "$T/mk-out")"
+asctl off "$im" --force >/dev/null; asctl forget "$im" >/dev/null; rm -f "$(tfile "$MK")"; rm -rf "${SD:?}/rc/$im"
+}
+
+run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks
 
 echo "asc: $pass passed, $fail failed"
 [ "$fail" = 0 ]

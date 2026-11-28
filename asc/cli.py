@@ -2,7 +2,8 @@
 
   asctl --version                  asc/VERSION, and the release it runs from (or "checkout")
   asctl live                       running claudes: pid, session id, tmux, folder, favorite
-  asctl list                       favorites and their state
+  asctl list                       favorites and their state (starting, stopping or restarting
+                                   while an On, Off, restart or trust of asctl's runs on it)
   asctl fav REF [--name N] [--whole-session] [--cwd FOLDER]
                                    favorite a running claude (REF: its pid, session id or
                                    tmux pane %N), or a past conversation (REF: its session id)
@@ -146,6 +147,94 @@ def exit_file(id4):
     return os.path.join(d, id4)
 
 
+# What asctl's own action on a favorite is doing, for the page and asctl list to show in place
+# of the states it passes through (a claude ending on Off's SIGTERM, a start before its claude is
+# up). Only On, Off, a restart and trust write it, with the entry's lock held, once nothing can
+# refuse them any more; it counts only while the asctl that wrote it runs (its PID and process
+# start) and for MARK_S at most. A claude that ends while no such action runs has none.
+MARK_S = 120  # s: past On's 40 s wait for claude (and a tmux server's start), Off's 12, the page's 90
+MARK_WORDS = ("starting", "stopping", "restarting")
+_MARK = {"id4": None, "word": None, "at": "none"}  # this process's action: none, written, done
+
+
+def mark_file(id4):
+    d = os.path.join(registry.state_dir(), "mark")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return os.path.join(d, id4)
+
+
+def _proc_start(pid):
+    """The start time (/proc) of a running process, or None (gone, or a zombie)."""
+    st = live.proc_stat(pid)
+    return st[2] if st and st[3] not in ("Z", "X") else None
+
+
+@contextlib.contextmanager
+def action_mark(id4, word):
+    """The action (word: one of MARK_WORDS) this process runs on the entry, for its marker
+    (mark_now writes it); the marker goes when it ends. Inside another one (a restart's Off and
+    On) the outer one's word stays."""
+    if _MARK["id4"] is not None:
+        yield
+        return
+    _MARK.update(id4=id4, word=word, at="none")
+    try:
+        yield
+    finally:
+        if _MARK["at"] == "written":
+            _unmark(id4)
+        _MARK.update(id4=None, word=None, at="none")
+
+
+def marked(word):
+    """action_mark around a function whose first argument is the entry's id4."""
+    def wrap(f):
+        def run(id4, *a, **k):
+            with action_mark(id4, word):
+                return f(id4, *a, **k)
+        run.__name__, run.__doc__ = f.__name__, f.__doc__
+        return run
+    return wrap
+
+
+def mark_now(id4):
+    """The action can no longer be refused: its marker written, once (never again once done)."""
+    if _MARK["id4"] != id4 or _MARK["at"] != "none":
+        return
+    registry.write_private(mark_file(id4), {"word": _MARK["word"], "pid": os.getpid(),
+                                            "start": _proc_start(os.getpid()), "at": time.time()})
+    _MARK["at"] = "written"
+
+
+def mark_done(id4):
+    """The claude the action started is up, or waits at a prompt (its state says so): the marker
+    goes, before the rest of the action (its claude.ai title)."""
+    if _MARK["id4"] == id4 and _MARK["at"] == "written":
+        _unmark(id4)
+        _MARK["at"] = "done"
+
+
+def _unmark(id4):
+    m = registry.read_private(mark_file(id4))
+    if isinstance(m, dict) and m.get("pid") == os.getpid():
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(mark_file(id4))
+
+
+def mark_of(id4):
+    """The word of the asctl action running on the entry ("starting", "stopping", "restarting"),
+    or "": none, or its marker's asctl ended (a kill leaves the file), or it is past MARK_S."""
+    m = registry.read_private(mark_file(id4))
+    if not isinstance(m, dict) or m.get("word") not in MARK_WORDS:
+        return ""
+    pid, at = m.get("pid"), m.get("at")
+    if type(pid) is not int or type(at) not in (int, float) or not -5 < time.time() - at <= MARK_S:
+        return ""
+    if m.get("start") is None or _proc_start(pid) != m.get("start"):
+        return ""
+    return m["word"]
+
+
 RC_TITLE_WAIT = 10  # s: claude's log of its remote control confirms a title by then (well under 1 s seen)
 TITLE_SENT = b"[bridge] Updating session title: "
 TITLE_OK = b"[bridge] Session title updated successfully"
@@ -235,11 +324,6 @@ def title_note(e, title):
             f"(asctl rc {e['id4']} renew gives it a new claude.ai session with that title)")
 
 
-def last_exit(id4):
-    x = last_exit_full(id4)
-    return x[:2] if x else None
-
-
 def last_exit_full(id4):
     """(exit code, time, boot id, pane PID or None) asctl-wrap recorded when the entry's claude
     last ended, or None."""
@@ -286,9 +370,10 @@ def off_if_ended_in_pane(e):
 
 
 def started_exit(e):
-    """The exit record of the claude this start ran: written by the asctl-wrap of a pane of the
-    entry's session (the pane PID it records, which it keeps), else None. A wrap of the session
-    before (a restart's off) may write its record late, after the start removed the old one."""
+    """The exit record of the claude this start ran (or the one its session now shows: state_of):
+    written by the asctl-wrap of a pane of the entry's session (the pane PID it records, which it
+    keeps), else None. A wrap of the session before (a restart's off) may write its record late,
+    after the start removed the old one."""
     ex = last_exit_full(e["id4"])
     if ex and ex[3] is not None and any(p["pane_pid"] == ex[3] for p in tmuxctl.panes(e["tmux"])):
         return ex
@@ -466,8 +551,8 @@ def state_of(e, lv, up_sessions=None):
         return "on (outside its tmux session)", s
     if up and awaiting(e):  # its start left its claude at a prompt: which one, as its screen shows now
         return ("waiting for trust" if trust_prompt(tmuxctl.capture(e["tmux"]), e["cwd"]) else "waiting at a prompt"), None
-    ex = last_exit(e["id4"])
     if up:
+        ex = started_exit(e)  # a restart's old pane may write its record late: never shown for the new one
         if ex and ex[0] in (137, 143):
             return f"ended by a signal ({ex[0]}), tmux up", None
         return ("tmux up, claude ended" + (f" ({ex[0]})" if ex else "")), None
@@ -480,7 +565,7 @@ def cmd_list(args):
         out("no favorites (asctl live, then asctl fav)")
     lv = live.live()
     for e in sorted(data["entries"].values(), key=lambda e: e["tmux"]):
-        st, _ = state_of(e, lv)
+        st = mark_of(e["id4"]) or state_of(e, lv)[0]  # an action of asctl's on it: what it does
         flags = ",".join(f for f, on in (("rc", e.get("rc")), ("resurrect", e.get("resurrect"))) if on) or "-"
         out(f"{e['id4']}  {e['tmux']:<24} {st:<34} mode={e.get('mode', 'auto'):<6} {flags:<12} {e['cwd']}")
     return 0
@@ -850,6 +935,7 @@ def cmd_trust(args):
         return _trust(e["id4"])
 
 
+@marked("starting")
 def _trust(id4):
     """Yes to Claude Code's trust prompt for the entry's folder, in the pane where its start left
     claude waiting (at_trust_prompt), then the rest of that start (_came_up). Claude Code selects
@@ -875,6 +961,7 @@ def _trust(id4):
         time.sleep(0.5)
     if at_trust_prompt(e) != pane or not yes_selected(tmuxctl.capture_pane(pane)):
         raise ActionFailed("its trust prompt changed while it was answered; Enter not pressed (Down may have been)")
+    mark_now(id4)  # trust: from Enter until its claude is up
     tmuxctl.send_pane(pane, "Enter")
     events.log("trusted", e, f"answered Claude Code's trust prompt for {e['cwd']}: yes")
     end = time.time() + 5  # the prompt goes once claude has the answer
@@ -889,6 +976,8 @@ def _trust(id4):
         raise ActionFailed("its trust prompt still shows: the answer was not taken")
     except AtPrompt as x:  # trusted; Claude Code asks something more
         return _left_waiting(e, mode, rc, x, True, new)
+    finally:
+        mark_done(id4)  # trusted: its claude is up, at another prompt, or did not come up
     if not s:
         return _not_up(e)
     return _came_up(e, s, mode, rc, False, True)
@@ -928,6 +1017,7 @@ def ensure_server():
     return pid
 
 
+@marked("starting")
 def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, resurrect=False, new=False, again=None):
     """On, with the entry's lock held. pane, pane_pid: a pane %N of the entry's own tmux session
     whose claude ended, and the PID asctl-wrap left there (the watcher's restart): claude runs
@@ -963,6 +1053,7 @@ def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, r
         why = memory.gate(e.get("rss_kb"))
         if why:
             raise RegistryError(f"{why} ({again or 'asctl on ' + e['id4'] + ' --force-memory'} starts it anyway)")
+    mark_now(id4)  # On: past every refusal
     with registry.changing() as data:
         e = registry.find(data, e["id4"])
         e["want_on"], e["last_on"] = True, registry.now()
@@ -999,6 +1090,8 @@ def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, r
         s = wait_started(e, new)
     except AtPrompt as x:
         return _left_waiting(e, mode, rc, x, loud, new)
+    finally:
+        mark_done(id4)  # its claude is up, at a prompt, or did not come up: its state says which
     if not s:
         return _not_up(e)
     return _came_up(e, s, mode, rc, force_memory, loud)
@@ -1094,6 +1187,7 @@ def cmd_off(args):
         return _off(e["id4"], args.force)
 
 
+@marked("stopping")
 def _off(id4, force, loud=True):
     """Off, with the entry's lock held."""
     e = registry.find(registry.load(), id4)
@@ -1106,6 +1200,7 @@ def _off(id4, force, loud=True):
         why = outside_busy(away)
         if why:
             raise RegistryError(f"busy: {why} (its claude runs as {live.where(away)['text']})")
+        mark_now(id4)  # Off of a background session: Claude Code's own stop
         with registry.changing() as data:
             x = registry.find(data, e["id4"])
             x["want_on"], x["last_off"] = False, registry.now()
@@ -1124,6 +1219,7 @@ def _off(id4, force, loud=True):
         why = live.busy_reason(e["tmux"], lv, own_sid=e.get("session_id"))
         if why:
             raise RegistryError(f"busy: {why} (asctl off {e['id4']} --force ends it anyway)")
+    mark_now(id4)  # Off: past every refusal
     with registry.changing() as data:
         x = registry.find(data, e["id4"])
         x["want_on"], x["last_off"] = False, registry.now()
@@ -1227,6 +1323,7 @@ def pane_again(e):
     return pane_free(e, ps[0]["pane_id"], ex[3]), ps[0]["pane_id"], ex[3]
 
 
+@marked("restarting")
 def _restart(id4, outside=False, expect=None, force_memory=False):
     """Restart, on the same conversation (its session id), only when every claude of it is idle
     and runs nothing: no command, also none in the background, and no subagent. By the state
@@ -1344,6 +1441,7 @@ def _restart_copies(e, lv, cs):
             raise RegistryError(f"its claude runs in {copy_where(e, cs[0])}, and tmux session {e['tmux']!r} is up "
                                 f"without it, where claude cannot start again ({why}): close that session first")
     ended = []
+    mark_now(e["id4"])  # a restart of copies: once every one is idle
     try:
         for s in sorted((s for s in cs if s not in inside), key=lambda s: s["pid"]):  # those outside first
             ended.append(end_outside(e, s))

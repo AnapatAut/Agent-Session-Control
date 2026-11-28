@@ -42,7 +42,9 @@
 # has one, say so and exit 1 at once, as Claude Code 2.1.319 does (tried). It looks in every
 # folder of ~/.claude/projects, as asctl does; whether Claude Code looks only in its cwd's is not
 # known. $HOME/fake-exit-at-once: it exits 3 at once. $HOME/fake-slow-start: its REPL (and session
-# file) comes up 1.5 s late, as a claude starting on a busy host.
+# file) comes up 1.5 s late (or the seconds the file holds), as a claude starting on a busy host.
+# $HOME/fake-slow-term: on SIGTERM it removes its session file, then ends 2 s later (as Claude
+# Code's own cleanup).
 # --debug-file PATH: the log of its remote control, as Claude Code 2.1.332 writes it with
 # --debug=bridge: a /rename while rc is live adds "[bridge] Updating session title: cse_..." then
 # "[bridge] Session title updated successfully"; $HOME/fake-title-fail: only the first (claude.ai
@@ -162,7 +164,7 @@ if [ -e "$HOME/fake-quote" ]; then
 		" ❯ No, exit" " ❯ Yes, I trust this folder" " Enter to confirm · Esc to cancel" "" " It asks whether to trust the folder." " >"
 	read -rsn1 -t 3 k && echo "pid=$$ quote: got a key" >> "$log"
 fi
-[ ! -e "$HOME/fake-slow-start" ] || sleep 1.5
+if [ -e "$HOME/fake-slow-start" ]; then w=$(cat "$HOME/fake-slow-start"); [[ $w =~ ^[0-9]+$ ]] || w=1.5; sleep "$w"; fi
 st=$(awk '{ sub(/.*\) /, ""); print $20 }' /proc/$$/stat)
 f="$HOME/.claude/sessions/$$.json"
 mkdir -p "$HOME/.claude/sessions"
@@ -187,7 +189,7 @@ write() {
 	printf '{"pid":%s,"sessionId":"%s","cwd":"%s","kind":"interactive","name":"%s","status":"%s","procStart":"%s"%s}\n' \
 		$$ "$sid" "$cwd" "$name" "$status" "$st" "$bridge" > "$f.tmp" && mv -f "$f.tmp" "$f"
 }
-trap 'rm -f "$f"; [ -z "$task" ] || kill "$task" 2>/dev/null; exit 143' TERM
+trap 'rm -f "$f"; [ -z "$task" ] || kill "$task" 2>/dev/null; [ ! -e "$HOME/fake-slow-term" ] || sleep 2; exit 143' TERM
 # $HOME/fake-deaf: SIGTERM and SIGHUP ignored (as a claude stuck in the kernel, or stopped: neither
 # Off's SIGTERM nor the hangup of its closed session ends it); $HOME/fake-deaf-term: SIGTERM only
 [ ! -e "$HOME/fake-deaf" ] || trap '' TERM HUP

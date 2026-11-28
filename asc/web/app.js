@@ -114,11 +114,20 @@ function bootWhy(why) {
   return why.charAt(0).toUpperCase() + why.slice(1) + ".";
 }
 
+// An On, Off, restart or trust of asctl's running on a favorite (e.mark, from the server: by
+// this page, another, the command line, boot or the watcher): shown in place of the states it
+// passes through, never under attention. Only asctl's own action has one.
+const MARK = {
+  starting: ["Starting…", "on", "asctl is starting it: its claude is not up yet."],
+  stopping: ["Stopping…", "off", "asctl is turning it off."],
+  restarting: ["Restarting…", "on", "asctl is restarting it, on the same conversation: its claude is not up yet."] };
+
 // What a favorite's state means on the page: which list, the dot, a label, why (on the row and
 // in the sheet) and a hint (the row only: the sheet says it in Status).
 function look(e) {
   const st = e.state || "";
   const code = (st.match(/\((\d+)\)/) || [])[1];
+  if (MARK[e.mark]) return { group: MARK[e.mark][1], dot: "busy", label: MARK[e.mark][0], why: MARK[e.mark][2] };
   if (st === "unknown") return { group: "attention", dot: "wait", label: "Unknown",
     why: "tmux did not answer, so whether it runs is not known. Nothing is changed until tmux answers." };
   if (st === "on") {
@@ -814,7 +823,8 @@ function historyBlock(e) {
 }
 
 function favSheet(e) {
-  const l = look(e), ref = { id: e.id4, tmux: e.tmux }, on = isOn(e), wait = pending.has(e.id4);
+  // an action of asctl's runs on it (e.mark): every control waits, as for this page's own
+  const l = look(e), ref = { id: e.id4, tmux: e.tmux }, on = isOn(e), wait = pending.has(e.id4) || !!MARK[e.mark];
   const out = [el("h2", e.name), el("div", "#" + e.id4 + " · " + tilde(e.cwd), "s2 mono")];
   // the two actions used most: power (lime on, red off) and rc (colored as rcState)
   // rc shows the live state of a running claude (a tap on amber tries again), else the setting
@@ -876,7 +886,7 @@ function favSheet(e) {
       sw(e.resurrect, "Resurrect", () => act({ action: "resurrect", on: !e.resurrect, ...ref }), wait || !on))));  // off: like rc
 
   out.push(el("span", "SESSION", "lab"), kv([
-    ["Status", on ? statusText(e) : l.label.replace(/^off since.*/, "Off")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],
+    ["Status", MARK[e.mark] ? l.label : on ? statusText(e) : l.label.replace(/^off since.*/, "Off")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],
     ["Length", typeof e.conv_lines === "number" ? e.conv_lines.toLocaleString("en") + " lines · " + bytes(e.conv_bytes) : ""],
     ["Claudes", e.claudes > 1 ? e.claudes : ""],
     ["Last on", full(e.last_on)], ["Last off", full(e.last_off)]]));

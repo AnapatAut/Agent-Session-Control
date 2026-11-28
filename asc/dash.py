@@ -424,6 +424,8 @@ def _snapshot(tmux_error=""):
             "mode_next": cli.start_mode(e),
             "note": e.get("note") or "",
             "last_on": e.get("last_on"), "last_off": e.get("last_off"), "state": st,
+            # an On, Off, restart or trust of asctl's running on it (cli.mark_of): shown in place of state
+            "mark": "" if tmux_error else cli.mark_of(e["id4"]),
             # what Claude Code asks, while its start left its claude at a prompt other than trust
             "prompt": cli.prompt_title(tmuxctl.capture(e["tmux"])) if st == "waiting at a prompt" else "",
             "pid": s["pid"] if s else None, "status": shown(s)[0] if s else None, "task": s["task"] if s else "",

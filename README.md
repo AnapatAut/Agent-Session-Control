@@ -158,7 +158,8 @@ asctl fav <session id>      # a past conversation, in the folder it was started 
                             # transcript's folder under ~/.claude/projects is named after (not a
                             # subfolder claude's shell went to later); refused when that is not
                             # known or gone: --cwd FOLDER gives one, checked as for `asctl new`
-asctl list                  # favorites and their state
+asctl list                  # favorites and their state (starting, stopping or restarting while
+                            # asctl's own On, Off, restart or trust runs on one)
 asctl new ~/projects/app --name app
                             # a new favorite in that folder (in your home, not hidden; it and the
                             # folders above it to your home yours, writable by no one else), its
@@ -336,7 +337,15 @@ list it; a session's memory is the PSS of its pane's processes, shared
 pages split, so the figures add up); a tap opens a session's sheet with On/Off, remote control
 (live), resurrect, permissions, rename and forget, what claude itself last reported, how long
 its conversation is (past 100,000 lines Claude Code stops sending it to claude.ai) and its
-history (its last 200 events, by day, repeats folded). Notices say when asctl boot is bringing
+history (its last 200 events, by day, repeats folded). While asctl's own On, Off, restart or
+Trust folder runs on a favorite (from any page, the command line, boot or the watcher), its row
+says Starting…, Stopping… or Restarting…, never needs attention, and its sheet's controls wait:
+the action writes a marker (`mark/ID` in its state folder) once nothing can refuse it, which
+counts only while that asctl runs and for 2 minutes at most; Starting and Restarting end once
+the new claude is up (a start's claude.ai title is sent while it shows On). A claude that ends
+while no such action runs shows as it is ("Ended unexpectedly", "Claude ended", "Ended by you"),
+and an exit code shows only when a pane of its session now wrote it (a restart's old pane can
+write late). Notices say when asctl boot is bringing
 favorites back after a reboot, when asctl is not set up for the user, and when the watcher has
 not run for 5 min. The gear by Refresh opens Settings: the start limit (a slider, 60 to 85% used,
 the orange mark on the memory bar), the out-of-memory auto-restart switch, and under them the
