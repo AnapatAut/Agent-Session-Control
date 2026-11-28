@@ -61,7 +61,8 @@ runs, it answers what it took and exits, the next request starts it from the new
 sent meanwhile waits), and an open page loads again once no sheet or question is open on it.
 A dashboard started from a release before 1.2.0 keeps its code until it next starts (after 10
 minutes with no request, so not while a page is in view; or `systemctl --user restart
-asctl-dash.service`). Run from a checkout, it never moves.
+asctl-dash.service`). Run from a checkout, it never moves. What each release changed, and
+what to do beyond installing it: [CHANGELOG.md](CHANGELOG.md).
 
 **Each user** who wants it then runs, as themselves, in a login session of their own (not as
 root, not through `sudo -u` or `su`: it needs that user's systemd manager):

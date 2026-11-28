@@ -1,0 +1,202 @@
+# Changelog
+
+All notable changes to Agent-Session-Control (`asctl`). Versions are MAJOR.MINOR.PATCH, kept in
+`asc/VERSION`; `asctl --version` and the dashboard's Settings say which one runs:
+
+- **patch** (1.0.x): fixes and docs;
+- **minor** (1.x.0): new features;
+- **major** (x.0.0): an existing install must change something by hand.
+
+Each version's **Upgrading** says what to do beyond installing it. Each version is a git tag
+(`vX.Y.Z`) and a GitHub Release with the same notes; install one from its source archive, as the
+README's Updating says.
+
+## v1.5.0 — 2026-11-28 — `/exit` counts as Off; claude.ai titles confirmed; `asctl rc renew`
+
+### New
+- **A claude you end in its pane counts as Off.** `/exit` or Ctrl-C (exit 0) in a favorite's
+  pane: the watcher clears "wanted on" and logs it ("Ended by you" on the page), so a reboot does
+  not bring it back. Its tmux session is left as it is. Only an exit of this boot, after the
+  favorite's last On, counts; asctl itself never ends a claude with 0 (Off and a restart signal
+  it). Boot checks the same before it starts one.
+- **A tmux session closed not by asctl** (its shell ended, or someone closed it) is logged once.
+- **`asctl rc ID renew`** (the page: New claude.ai session, after a confirm): turns remote control
+  off and on again while claude is idle. claude.ai gets a new session with the favorite's title;
+  the old link stops working. Refused when remote control is not live or no claude runs, and it
+  fails plainly if it comes back on the same claude.ai session.
+- **`asctl cwd ID FOLDER`**: a favorite's folder from now on, checked as for `asctl new`, only
+  while it is off (as when its folder moved).
+
+### Changed
+- **A claude.ai title is claimed only when Claude Code confirms it.** Every start gives claude
+  `--debug=bridge --debug-file` with a log of asctl's own (`rc/ID/debug.log` in its state folder,
+  cleared at each start). After a rename (`asctl rename`, the watcher's owed rename, the name sent
+  at a start), asctl says the claude.ai title changed only once "Session title updated
+  successfully" follows it within 10 s; otherwise it says the title is not confirmed and names
+  `asctl rc ID renew`. With remote control off it says there is no claude.ai title. Before, it
+  always claimed it: a conversation moved from another machine kept that machine's claude.ai
+  session, and a rename sent there did not stick.
+- With `--debug`, claude shows "Debug mode enabled" at the top of its pane and "Debug" in its
+  footer.
+- **A past conversation's folder is the one it was started in** (the folder Claude Code names its
+  transcript folder after), not an old folder after a move or a subfolder claude's shell went to
+  later. `asctl fav` of one is refused when that folder is not known or gone, naming
+  `asctl fav <id> --cwd FOLDER`; the page's sheet says the same and Favorite is off. Its default
+  name comes from the title the page shows.
+
+### Upgrading
+Install the release as usual (`sudo ./install.sh` from the unpacked archive); nothing else to do.
+A claude that runs now was started without asctl's log: until its next start, a rename says its
+claude.ai title is not confirmed. A favorite wanted on whose claude was ended with exit 0 earlier
+this boot (tmux session still up) becomes Off at the watcher's next run.
+
+## v1.4.0 — 2026-11-26 — Restart in tmux: a Duplicate, and a claude that ended
+
+### New
+- **A Duplicate** (two or more claudes holding one conversation, for example one resumed in a
+  terminal while another runs in tmux): Restart in tmux ends every copy once each is idle, then
+  starts one in its tmux session on the same conversation. A busy copy refuses it and is named;
+  nothing is ended unless all can be.
+- **A claude that ended with its tmux session still up** (killed, or `/exit`): Restart in tmux
+  starts it again in the same pane. Before, Turn on was refused ("tmux session already exists")
+  and the page offered no way out; now its power button closes that session too.
+- The page sends the state it showed (`asctl restart --expect`); a state that changed meanwhile is
+  refused, not acted on.
+
+### Fixed
+- `asctl restart` with a copy running outside its tmux session ended the one in tmux, then failed
+  and left the favorite off.
+
+### Upgrading
+Install the release as usual (`sudo ./install.sh`); nothing else to do.
+
+## v1.3.0 — 2026-11-26 — `asctl setup` turns linger on
+
+Without linger, a user's units start only once they log in, so after a reboot nothing came back
+until then. Until now `asctl setup` only said so.
+
+### Changed
+- `asctl setup` now turns linger on itself, as its last step: `loginctl --no-ask-password
+  enable-linger <user>`. There is no sudo and no password prompt: polkit allows it to a user for
+  themselves on most systems.
+- If it is refused (or loginctl does not answer), the rest stays done. Setup says why, gives the
+  admin's command (`sudo loginctl enable-linger <user>`) and exits 1.
+- `asctl setup --remove` leaves linger on and says so (`loginctl disable-linger <user>` turns it
+  off).
+- The dashboard shows a notice while linger is off.
+- The README has a short list of what to check after setting up.
+
+### Upgrading
+Install the release as usual (`sudo ./install.sh` from the unpacked archive), then each user runs
+`asctl setup` again to turn linger on. If linger is already on, there is nothing to do.
+
+## v1.2.1 — 2026-11-25 — `asctl setup` with no enabled user service
+
+### Fixed
+- `asctl setup` refused on a user with no enabled user service
+  ([#1](https://github.com/AnapatAut/Agent-Session-Control/issues/1)): systemd 255 lists none by
+  exiting 1 with no message, which setup took for a failure (`asctl: systemctl --user
+  list-unit-files: ` and nothing done). Exit 1 with no output and no message now means none; any
+  other failure still refuses, with its message.
+
+### Upgrading
+Install the release as usual. Users keep their favorites, settings and event log, and run nothing
+(this release changes no unit); a running dashboard moves to it by itself.
+
+## v1.2.0 — 2026-11-23 — The dashboard moves to a new release by itself
+
+A running dashboard now moves to a new release by itself, and its open page with it: no restart
+after an update.
+
+### New
+- A dashboard started by `asctl-dash.socket` from a machine install watches where `current`
+  points. Once a new release is installed and no action runs, it answers the requests it took and
+  exits; the next request starts it from the new release (one sent meanwhile waits on systemd's
+  socket). Nothing is cut off mid-action.
+- The open page then loads again, once: only while no sheet, question, action or search text is
+  open on it, and only once the page answers.
+- It stays as it is when `current` points at anything but a whole release, when run without
+  systemd's socket, and from a checkout. The installer touches no user's services.
+
+### Changed
+- A dashboard's stop (SIGTERM) and idle exit wait for the requests it took too, not only actions.
+- `install.sh`'s last line says running dashboards move by themselves.
+
+### Upgrading
+Install the release as usual; it says `version 1.1.0 -> 1.2.0`. Users keep their favorites,
+settings and event log, and run nothing (this release changes no unit). This one time, a running
+v1.1.0 dashboard does not move by itself yet: it takes the new code at its next start (after 10
+minutes with no request), or after `systemctl --user restart asctl-dash.service`. From v1.2.0 on,
+it moves by itself.
+
+## v1.1.0 — 2026-11-23 — A version
+
+asctl has a version: `asctl --version`, the dashboard's Settings, and the installer say which
+release runs. The installer refuses a folder that is not a whole release.
+
+### New
+- `asc/VERSION` holds the version (MAJOR.MINOR.PATCH). `asctl --version` says it and what runs:
+  `asctl 1.1.0 (release <id>)` from a machine install, `(checkout)` from any other folder.
+- The dashboard's Settings shows the version its server runs.
+- `install.sh` says the version it installed, and when the release changed, the one before:
+  `version 1.0.1 -> 1.1.0`, `version 1.1.0 -> 1.0.2: an older version` (a rollback is installed:
+  it stays one command), or `version 1.1.0, as before (other code)`.
+
+### Changed
+- `install.sh` refuses, changing nothing, a folder missing any of its six unit files by name (it
+  took any 4 before), or with `asc/VERSION` missing or not N.N.N.
+- For contributors: the pre-push hook refuses a tag `vN.N.N` on a commit whose `asc/VERSION` is
+  not N.N.N. Run `tools/install-hooks.sh` once to get it.
+
+### Upgrading
+Install the release as usual; it says `version unknown -> 1.1.0` (releases before this one carry
+no version). Users keep their favorites, settings and event log, and run nothing (this release
+changes no unit). A running dashboard takes the new code at its next start, or after
+`systemctl --user restart asctl-dash.service`.
+
+## v1.0.1 — 2026-11-21 — Docs
+
+Every doc checked against the code. One line of the dashboard changed; nothing else in what asctl
+does.
+
+### Changed
+- The dashboard's Resurrect line said a favorite comes back after a tmux crash; it comes back
+  after a reboot, if it was on (after a tmux crash: `systemctl --user start asctl-boot.service`).
+- `asctl --help`: `asctl events` shows the last 50 (`--limit N`; 200 are kept).
+- `tools/install-units.sh` now says `asctl setup` comes next (it checks first), not
+  `systemctl --user enable`.
+
+### Docs fixed
+Install and update from a release only; `install.sh --force` and what stops an uninstall; serving
+the dashboard on Tailscale (HTTPS certificates, a free port, the uid); `dash.json`'s `prefix`,
+read when the dashboard starts; when the dashboard refuses a request; the watcher's and boot's
+conditions; the roadmap's restart gap (10 min, 30 when killed again) and that a first
+`asctl setup` turns auto-restart on; the tests' README on the installer suite, timings and what
+each script leaves on the host.
+
+### Upgrading
+Install the release as usual. Users keep their favorites, settings and event log, and run nothing
+(this release changes no unit). A running dashboard takes the new code at its next start, or
+after `systemctl --user restart asctl-dash.service`.
+
+## v1.0.0 — 2026-11-21 — First release
+
+A control panel for Claude Code sessions in tmux. You mark the conversations you care about as
+favorites, and turn each one on (a tmux session in its folder, the conversation resumed) and off,
+from the command line (`asctl`) or a dashboard behind `tailscale serve`.
+
+- `asctl`: list the live sessions, make one a favorite, start a new one in a folder, turn
+  favorites on and off, rename, restart, change their mode, Remote Control, notes, and an event
+  log.
+- After a reboot, only the favorites with resurrect on come back, one at a time, once there is
+  memory for them.
+- A watcher tells a favorite killed for memory apart from other ends and, if you turn
+  auto-restart on, starts it again in place (at most every 10 min, 30 if it is killed again).
+- Sessions start only below a memory limit of your own (60 to 85% used).
+- The dashboard, installable as an app on a phone: the favorites and their state, new session,
+  trust folder, memory by whom, swap, and Settings. When another installed app opens it in its own
+  window, Back returns there.
+- A machine-wide install (`sudo ./install.sh`), opted into per user with `asctl setup`. The
+  installer refuses, changing nothing, when a path it would write is not its own, when the code
+  does not compile or start, or when a release it would use again has changed. An install or
+  uninstall stopped at any point is finished by running it again, with no `--force`.
