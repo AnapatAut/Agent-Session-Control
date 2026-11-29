@@ -203,8 +203,8 @@ function sweepRows(...prefixes) {
   for (const k of [...used]) if (prefixes.some((p) => k.startsWith(p))) used.delete(k);
 }
 function tag(text, cls) { return el("span", text, "tag " + (cls || "")); }
-// remote control: live (lime), on but not live in a running claude (amber), on for its next start (grey
-// chip; the button is off while the session is)
+// remote control: live (lime), on but not live in a running claude (amber), on for its next start (a
+// lime ring while the session is not on; its button then changes only the setting)
 function rcState(e) {
   if (!isOn(e)) return e.rc ? "set" : "";
   return e.rc_live ? "live" : e.rc ? "down" : "";
@@ -829,12 +829,12 @@ function favSheet(e) {
   // the two actions used most: power (lime on, red off) and rc (colored as rcState)
   // rc shows the live state of a running claude (a tap on amber tries again), else the setting
   const rs = rcState(e), rcOn = rs === "live" || rs === "set";
-  // off: grey and not a control (its setting still applies at the next start; switch it once on)
-  const rcb = btn("rc", "rcb " + (on ? rs : ""), () => act({ action: "rc", on: !rcOn, ...ref }), wait || !on);
-  rcb.setAttribute("aria-pressed", String(on && rcOn));
-  rcb.setAttribute("aria-label", on ? (RC_SAYS[rs] || "Remote control off") + (rcOn ? ": turn it off" : ": turn it on")
-                                    : "Remote control: turn the session on first");
-  rcb.title = on ? RC_SAYS[rs] || "Remote control off" : "Turn the session on first";
+  // not on (off, at a prompt, its claude ended, tmux not answering): only the setting for its next
+  // start, never typed into a claude (next_start: asctl rc --next-start)
+  const rcb = btn("rc", "rcb " + rs, () => act({ action: "rc", on: !rcOn, ...(on ? {} : { next_start: true }), ...ref }), wait);
+  rcb.setAttribute("aria-pressed", String(rcOn));
+  rcb.setAttribute("aria-label", (RC_SAYS[rs] || "Remote control off") + (rcOn ? ": turn it off" : on ? ": turn it on" : ": turn it on from its next start"));
+  rcb.title = RC_SAYS[rs] || (on ? "Remote control off" : "Remote control off: a tap turns it on from its next start");
   // its claude outside its tmux session: Off reaches only a background session (Claude Code's
   // own stop), and only when idle; Restart in tmux moves any idle one in
   const o = e.outside, bg = o && o.how === "background";
@@ -883,7 +883,7 @@ function favSheet(e) {
   const perm = cur + (e.mode_used && cur !== next ? " · next start " + next : "");
   out.push(kids(el("div", null, "opts"),
     opt("Resurrect", "Bring it back after a reboot, if it was on (always with remote control)",
-      sw(e.resurrect, "Resurrect", () => act({ action: "resurrect", on: !e.resurrect, ...ref }), wait || !on))));  // off: like rc
+      sw(e.resurrect, "Resurrect", () => act({ action: "resurrect", on: !e.resurrect, ...ref }), wait))));  // a setting: off too
 
   out.push(el("span", "SESSION", "lab"), kv([
     ["Status", MARK[e.mark] ? l.label : on ? statusText(e) : l.label.replace(/^off since.*/, "Off")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],

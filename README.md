@@ -335,7 +335,9 @@ be exact, as the card's i says, since other users' shared memory cannot be read 
 the system's; a running claude with a made-up name goes by its chat title, as the Claude apps
 list it; a session's memory is the PSS of its pane's processes, shared
 pages split, so the figures add up); a tap opens a session's sheet with On/Off, remote control
-(live), resurrect, permissions, rename and forget, what claude itself last reported, how long
+(live; while it is not on, only the setting for its next start, a lime ring when on, as
+`asctl rc ID on|off --next-start`), resurrect (also while off), permissions, rename and forget,
+what claude itself last reported, how long
 its conversation is (past 100,000 lines Claude Code stops sending it to claude.ai) and its
 history (its last 200 events, by day, repeats folded). While asctl's own On, Off, restart or
 Trust folder runs on a favorite (from any page, the command line, boot or the watcher), its row

@@ -916,6 +916,11 @@ print(" ".join(dash.action_argv(json.loads(sys.argv[2]))))' "$REPO" '{"action":"
 	&& ok "New claude.ai session from the page: asctl rc NAME-ID renew" || bad "New claude.ai session from the page: asctl rc NAME-ID renew" "rc_renew argv"
 [ "$(post '{"action":"rc","on":true,"title":"-x",'"$R3"'}' | tail -1)" = 400 ] && ok "an rc title starting with - refused" || bad "an rc title starting with - refused" "an rc title starting with - accepted"
 [ "$(post '{"action":"rc","on":false,'"$R3"'}' | tail -1)" = 200 ] && [ "$(jq -r ".entries[\"$id3\"].rc" "$REG")" = false ] && ok "rc off" || bad "rc off" "rc off failed"
+python3 -I -c 'import sys, json; sys.path.insert(0, sys.argv[1]); from asc import dash
+for a in sys.argv[2:]: print(" ".join(dash.action_argv(json.loads(a))))' "$REPO" '{"action":"rc","on":true,"next_start":true,'"$R3"'}' '{"action":"rc","on":true,"next_start":false,'"$R3"'}' \
+	| paste -sd '|' | seen -x "rc trio-$id3 on --next-start|rc trio-$id3 on" \
+	&& [ "$(post '{"action":"rc","on":true,"next_start":"yes",'"$R3"'}' | tail -1)" = 400 ] && [ "$(jq -r ".entries[\"$id3\"].rc" "$REG")" = false ] \
+	&& ok "rc with next_start (the page shows it not on): asctl rc --next-start, only the setting; only a boolean" || bad "rc with next_start (the page shows it not on): asctl rc --next-start, only the setting; only a boolean" "next_start argv or check"
 [ "$(post '{"action":"resurrect","on":true,'"$R3"'}' | tail -1)" = 200 ] && state | jq -e '.favorites[] | select(.id4 == "'"$id3"'") | .resurrect and .rc' >/dev/null && ok "resurrect on turns rc on" || bad "resurrect on turns rc on" "resurrect on from the page"
 [ "$(post '{"action":"note","text":"x",'"$R3"'}' | tail -1)" = 400 ] && ok "no note action from the page" || bad "no note action from the page" "the page can set a note"
 post '{"action":"off","force":true,'"$R3"'}' >/dev/null

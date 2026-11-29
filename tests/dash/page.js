@@ -150,6 +150,26 @@ check("while an action of asctl's runs on it: every control of its sheet waits, 
       && status.textContent === "Stopping…" || JSON.stringify(btns(marked).map((b) => [b.textContent, b.disabled]));
   } finally { document = d; }
 })()`);
+check("not on: rc and Resurrect stay settings (rc a ring when on for its next start, its tap only the setting, never typed into a claude); on: rc's tap as before", `(() => {
+  const d = document, a = act, sent = [], all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { this.on = f; } });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) }; act = async (b) => { sent.push(b); };
+  try {
+    const e = { id4: "0011", name: "o", tmux: "o-0011", cwd: "${HOME}/o", state: "off", rc: true, resurrect: false };
+    const sheet = (x) => favSheet(Object.assign({}, e, x)).flatMap(all);
+    const rcOf = (xs) => xs.find((x) => x.tag === "button" && x.className.split(" ").includes("rcb"));
+    const xs = sheet({}), rc = rcOf(xs), res = xs.find((x) => x.attrs["aria-label"] === "Resurrect");
+    const plain = rcOf(sheet({ rc: false })), live = rcOf(sheet({ state: "on", status: "idle", claudes: 1, rc_live: true }));
+    const was = [rc.disabled, rc.className, rc.attrs["aria-pressed"], rc.title, res.disabled, plain.disabled, plain.className, plain.attrs["aria-pressed"], live.className];
+    // a tap calls act at once (sync up to its first await): no await while act and document are this check's
+    rc.on(); res.on(); rcOf(sheet({ state: "waiting for trust", rc: false })).on(); live.on();
+    const want = [false, "btn rcb set", "true", "Remote control on from its next start", false, false, "btn rcb ", "false", "btn rcb live"];
+    const says = [{ action: "rc", on: false, next_start: true, id: "0011", tmux: "o-0011" }, { action: "resurrect", on: true, id: "0011", tmux: "o-0011" },
+      { action: "rc", on: true, next_start: true, id: "0011", tmux: "o-0011" }, { action: "rc", on: false, id: "0011", tmux: "o-0011" }];
+    return JSON.stringify(was) === JSON.stringify(want) && JSON.stringify(sent) === JSON.stringify(says) || JSON.stringify([was, sent]);
+  } finally { document = d; act = a; }
+})()`);
 check("a Duplicate: its conversation, not its name; Restart in tmux named", `(() => { const l = look({ state: "duplicate" });
   return l.label === "Duplicate" && l.group === "attention" && !/its name/.test(l.why) && /Restart in tmux ends them all and starts one/.test(l.why); })()`);
 // restartActs and pastSheet with a tiny DOM of plain objects (tag, text, class, children, dataset), so

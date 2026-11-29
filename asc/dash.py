@@ -544,6 +544,11 @@ def action_argv(a):
         argv = [kind, ref, "on" if a["on"] else "off"]
         if kind == "rc" and a.get("title") is not None:
             argv += ["--title", registry.check_title(a["title"])]
+        if kind == "rc" and a.get("next_start") is not None:  # the page shows it not on: never type into a claude
+            if not isinstance(a["next_start"], bool):
+                raise RegistryError("rc next_start is true or false")
+            if a["next_start"]:
+                argv.append("--next-start")
         return argv
     raise RegistryError(f"unknown action {kind!r}")
 
