@@ -459,6 +459,13 @@ seen -F '.tag.res svg { display: block; width: 14px; height: 14px; }' "$CSS" \
 	&& seen -F '.opt .t.ico { display: flex; align-items: center; gap: 6px; } .opt .t.ico svg { flex: none; width: 16px; height: 16px; }' "$CSS" \
 	&& ok "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" \
 	|| bad "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" "app.css: $(grep -E '\.(tag\.res|t\.ico)' "$CSS")"
+# A row: its name and folder, then its tags in the rest of the row (no empty note column beside them);
+# a phone: its tags under its name, indented as its name.
+seen -F '       grid-template-columns: minmax(0, 1.5fr) minmax(0, 2.2fr) 24px; grid-template-areas: "head meta sw";' "$CSS" \
+	&& seen -F '  .row { grid-template-columns: minmax(0, 1fr) 24px; grid-template-areas: "head sw" "meta meta";' "$CSS" \
+	&& seen -xF '  .meta { padding-left: 20px; }' "$CSS" && ! seen -E '(^|[ ,])\.note\b|"note' "$CSS" \
+	&& ok "a row: its name and folder, its tags in the rest of the row (no note column); a phone: its tags under its name" \
+	|| bad "a row: its name and folder, its tags in the rest of the row (no note column); a phone: its tags under its name" "app.css: $(grep -nE 'grid-template-areas: "head|\.meta|\.note' "$CSS")"
 # The swap pill: a button that looks as the pill did (off too: no greying); it wraps on a narrow card
 # (not nowrap, no wider than the card); its arrow while it has a pop-over, a ring while open; a line
 # in its pop-over between by whom and your biggest.

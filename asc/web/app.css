@@ -134,9 +134,10 @@ h1 { font-size: 26px; line-height: 31px; font-weight: 700; margin: 0; letter-spa
 .list:empty { display: none; }
 .none { color: var(--faint); font-size: 13px; padding: 4px 4px 0; }
 
-/* one row per session; the whole row opens its details */
+/* one row per session; the whole row opens its details: its name and folder, its tags (the rest of the
+   row: they stay on one line), its arrow; a reason (.why) on a line of its own under them */
 .row { display: grid; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line);
-       grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) 24px; grid-template-areas: "head meta note sw";
+       grid-template-columns: minmax(0, 1.5fr) minmax(0, 2.2fr) 24px; grid-template-areas: "head meta sw";
        column-gap: 16px; align-items: center; padding: 11px 16px; min-height: 58px; cursor: pointer; }
 .row:first-child { border-top: 0; }
 .row:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
@@ -162,7 +163,6 @@ h1 { font-size: 26px; line-height: 31px; font-weight: 700; margin: 0; letter-spa
 .tag.res svg, .opt .t.ico svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .st { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .st.busy { color: var(--blue); } .st.idle { color: #5d6b12; } .st.bad { color: var(--red); } .st.wait { color: var(--amber); }
-.note { grid-area: note; font-size: 13px; line-height: 1.35; min-width: 0; word-break: break-word; }
 .why { grid-column: 1 / -1; font-size: 12px; line-height: 1.4; color: var(--red); font-weight: 600; padding-left: 20px; }
 .why.wait { color: var(--amber); }
 .sw { grid-area: sw; justify-self: end; font-size: 22px; line-height: 1; color: var(--faint); }
@@ -177,10 +177,9 @@ h1 { font-size: 26px; line-height: 31px; font-weight: 700; margin: 0; letter-spa
   header { flex-wrap: wrap; row-gap: 0; } .title { flex: 1; }
   .side { display: contents; } .mew { flex: 0 1 auto; max-width: 45%; } .me { max-width: 100%; }
   .upd { order: 3; flex-basis: 100%; margin-top: 6px; }
-  .row { grid-template-columns: minmax(0, 1fr) 24px; grid-template-areas: "head sw" "meta meta" "note note";
+  .row { grid-template-columns: minmax(0, 1fr) 24px; grid-template-areas: "head sw" "meta meta";
          row-gap: 6px; padding: 11px 14px; align-items: start; }
-  .meta, .note { padding-left: 20px; }
-  .note:empty { display: none; }
+  .meta { padding-left: 20px; }
   /* a phone: the key under the bar, the swap pill under the key */
   .mem { grid-template-columns: minmax(0, 1fr); grid-template-areas: "lab" "big" "bar" "key" "swap"; }
   .mem .foot { display: contents; }

@@ -87,6 +87,19 @@ check("resurrect on: its row's tag only a heartbeat (no text), its title and lab
       || JSON.stringify([off, on, none, why.map((x) => x.textContent)]);
   } finally { document = d; for (const i of ids) { rows.delete("fav:" + i); used.delete("fav:" + i); } }
 })()`);
+check("a row: its name and folder, its tags, its arrow, and a reason under them when it has one; no note column (nothing filled it)", `(() => {
+  const d = document, mk = (tag) => ({ tag, textContent: "", className: "", title: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, addEventListener() {} });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  const keys = ["fav:0006", "fav:0004", "active:4242", "past:s-1"];
+  try {
+    const parts = (r) => r.kids.map((k) => String(k.className || "").split(" ")[0]);
+    const fav = parts(favRow(F("0006"))), why = parts(favRow(F("0004")));
+    const act = parts(rowEl("active:4242", () => {}, "idle", "x", "", "~/x", [], "", "")), past = parts(rowEl("past:s-1", () => {}, "blank", "t", "", "~/t", [], "", ""));
+    return JSON.stringify([fav, why, act, past]) === JSON.stringify([["head", "meta", "sw"], ["head", "meta", "sw", "why"], ["head", "meta", "sw"], ["head", "meta", "sw"]])
+      || JSON.stringify([fav, why, act, past]);
+  } finally { document = d; for (const k of keys) { rows.delete(k); used.delete(k); } }
+})()`);
 check("a favorite's sheet: the same heartbeat before Resurrect's title (where the row's tag is explained); no other title has an icon", `(() => {
   const d = document, all = (x) => [x, ...(x.kids || []).flatMap(all)];
   const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {},

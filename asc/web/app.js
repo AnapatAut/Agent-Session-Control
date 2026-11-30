@@ -188,14 +188,14 @@ const isOn = (e) => e.state === "on" || e.state === "duplicate" || (e.state || "
 // Rows are kept by key across refreshes (every 5 s): one whose content is unchanged is not touched,
 // and a changed one keeps its element, so a tap that spans a refresh still reaches its row.
 const rows = new Map(), used = new Set();
-function rowEl(key, open, dotCls, name, id, sub, meta, note, why, whyCls) {
+function rowEl(key, open, dotCls, name, id, sub, meta, why, whyCls) {
   const r = el("div", null, "row");
   const nm = el("div", name, "nm");
   if (id) nm.append(el("span", "#" + id, "id"));
   const cwd = el("div", sub, "cwd mono");
   cwd.title = sub;  // the whole line on hover when it ends in ...
   const head = kids(el("div", null, "head"), el("span", null, "dot " + dotCls), kids(el("div"), nm, cwd));
-  r.append(head, kids(el("div", null, "meta"), ...meta), el("div", note, "note"), el("span", "›", "sw"));
+  r.append(head, kids(el("div", null, "meta"), ...meta), el("span", "›", "sw"));
   if (why) r.append(el("div", why, "why " + (whyCls || "")));
   r.setAttribute("aria-label", name + (id ? " " + id : ""));
   used.add(key);
@@ -259,7 +259,7 @@ function favRow(e) {
   }
   const m = MODE_TAG[isOn(e) ? e.mode_used : e.mode_next];  // auto has no tag
   if (m) meta.push(tag(m));
-  return rowEl("fav:" + e.id4, () => openSheet("fav", e.id4), l.dot, e.name, e.id4, tilde(e.cwd), meta, "", l.why || l.hint,
+  return rowEl("fav:" + e.id4, () => openSheet("fav", e.id4), l.dot, e.name, e.id4, tilde(e.cwd), meta, l.why || l.hint,
                l.whyCls || (l.dot === "wait" ? "wait" : ""));
 }
 
@@ -428,7 +428,7 @@ function draw() {
     const [label, dot] = STATUS[x.status] || STATUS.unknown;
     return rowEl("active:" + x.pid, () => openSheet("active", x.pid), x.duplicate ? "bad" : dot, x.name || "Unnamed claude", "",
       tilde(x.cwd) + (x.tmux ? " · tmux " + x.tmux : " · not in tmux"),
-      [el("span", x.duplicate ? "Duplicate" : label, "st " + (x.duplicate ? "bad" : dot))], "", "", "");
+      [el("span", x.duplicate ? "Duplicate" : label, "st " + (x.duplicate ? "bad" : dot))], "", "");
   });
   parts.push(...section("Running, not favorited", "grey", act));
   $("lists").replaceChildren(...parts);
@@ -443,7 +443,7 @@ function draw() {
 function renderPast() { keepFocus(drawPast); }
 function drawPast() {
   $("past").replaceChildren(...past.map((c) => rowEl("past:" + c.session_id, () => openSheet("past", c.session_id), "blank", c.title || "Untitled", "",
-    c.cwd ? tilde(c.cwd) : "Folder not known", [el("span", ago(c.mtime))], "", "", "")));
+    c.cwd ? tilde(c.cwd) : "Folder not known", [el("span", ago(c.mtime))], "", "")));
   sweepRows("past:");
 }
 
