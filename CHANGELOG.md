@@ -11,6 +11,37 @@ Each version's **Upgrading** says what to do beyond installing it. Each version 
 (`vX.Y.Z`) and a GitHub Release with the same notes; install one from its source archive, as the
 README's Updating says.
 
+## v1.6.0 — 2026-11-30 — Starting, Stopping and Restarting on the page; rc and Resurrect while off
+
+### New
+- **Starting…, Stopping… and Restarting… while asctl's own action runs.** While asctl's On, Off,
+  restart or Trust folder runs on a favorite (from the page, the command line, boot or the
+  watcher), the page shows Starting…, Stopping… or Restarting… for it, and `asctl list` says
+  starting, stopping or restarting: no longer "Ended unexpectedly" or "Claude ended" for a moment,
+  and its sheet's controls wait. The action writes a marker (`mark/ID` in its state folder) once
+  nothing can refuse it; it counts only while that asctl runs (its pid and process start) and for
+  2 minutes at most, so a crashed or hung asctl shows the real state again. Starting and
+  Restarting end once the new claude is up (a start's claude.ai title is sent while it shows On).
+  A claude that ends while no such action runs shows as before.
+- **rc and Resurrect can be changed while a favorite is off.** On its sheet, Resurrect switches
+  while it is off. rc, while it is not on (off, at a prompt, its claude ended), changes only the
+  setting for its next start (`asctl rc ID on|off --next-start`) and never types into a claude. A
+  lime ring on the rc button means on from its next start; solid lime still means live.
+
+### Changed
+- **An off favorite with resurrect on: an amber tag, not an extra line.** Its "↻ resurrect" tag is
+  amber while it is off, its title saying that a reboot brings back only favorites that were on;
+  the line that made its row taller than the others is gone, and its sheet says it in words.
+- **A restart's old pane no longer shows as "Ended unexpectedly".** After a restart whose new
+  claude did not come up, the old pane's late exit record was shown; an exit record now counts
+  only when a pane of the favorite's tmux session now wrote it. A real end in the current pane
+  still shows.
+
+### Upgrading
+Install the release as usual (`sudo ./install.sh` from the unpacked archive); nothing else to do.
+From 1.4.0, 1.5.0's Upgrading applies too. A dashboard that runs moves to the new release by
+itself.
+
 ## v1.5.0 — 2026-11-28 — `/exit` counts as Off; claude.ai titles confirmed; `asctl rc renew`
 
 ### New
