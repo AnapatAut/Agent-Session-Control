@@ -123,7 +123,9 @@ const MARK = {
   restarting: ["Restarting…", "on", "asctl is restarting it, on the same conversation: its claude is not up yet."] };
 
 // What a favorite's state means on the page: which list, the dot, a label, why (on the row and
-// in the sheet) and a hint (the row only: the sheet says it in Status).
+// in the sheet), a hint (the row only: the sheet says it in Status) and sheetWhy (the sheet only).
+// an off favorite with resurrect on: its tag's title, and its sheet's line begins with it
+const RES_OFF = "Off now: a reboot brings back only favorites that were on";
 function look(e) {
   const st = e.state || "";
   const code = (st.match(/\((\d+)\)/) || [])[1];
@@ -161,8 +163,10 @@ function look(e) {
                                                                                     : "Waits its turn: one start at a time." };
   if (st === "off (wanted on)") return { group: "attention", dot: "wait", label: "Off, wanted on",
     why: "It should be on but is not: a reboot without resurrect, or a start that failed." };
+  // off with resurrect on: a reboot brings back only favorites that were on (asctl boot), so not this
+  // one. Its row says it by its amber tag (no line: the row keeps its height), its sheet in words.
   return { group: "off", dot: "", label: e.last_off ? "off since " + when(e.last_off) : "off",
-           why: e.resurrect ? "Off, so a reboot won't bring it back." : "", whyCls: "wait" };
+           why: "", resOff: !!e.resurrect, sheetWhy: e.resurrect ? RES_OFF + ", so not this one until it is turned on." : "" };
 }
 const isOn = (e) => e.state === "on" || e.state === "duplicate" || (e.state || "").startsWith("on (");
 
@@ -232,7 +236,7 @@ function favRow(e) {
   if (isOn(e) && e.mem_kb) meta.push(tag(size(e.mem_kb)));
   const rs = rcState(e);
   if (rs) { const t = tag("rc", "rc " + rs); t.title = RC_SAYS[rs]; meta.push(t); }
-  if (e.resurrect) meta.push(tag("↻ resurrect"));
+  if (e.resurrect) { const t = tag("↻ resurrect", l.resOff ? "wait" : ""); if (l.resOff) t.title = RES_OFF; meta.push(t); }
   const m = MODE_TAG[isOn(e) ? e.mode_used : e.mode_next];  // auto has no tag
   if (m) meta.push(tag(m));
   return rowEl("fav:" + e.id4, () => openSheet("fav", e.id4), l.dot, e.name, e.id4, tilde(e.cwd), meta, "", l.why || l.hint,
@@ -863,7 +867,7 @@ function favSheet(e) {
     : dup ? "Two or more claudes hold its conversation: restart it in tmux, or end them where they run"
     : o && !(bg && !o.busy) ? "Runs outside its tmux session: restart it in tmux, or end it there" : up ? "Turn off" : "Turn on";
   out.push(kids(el("div", null, "btns"), pwb, rcb));  // the power button tells on or off
-  if (l.why) out.push(el("div", l.why, "warn " + (l.dot === "bad" ? "bad" : "")));
+  if (l.why || l.sheetWhy) out.push(el("div", l.why || l.sheetWhy, "warn " + (l.dot === "bad" ? "bad" : "")));
   if (trust) out.push(kids(el("div", null, "acts"), btn("Trust folder", "danger", () => trustFolder(e), wait)));
   if (o && o.busy) out.push(el("div", "Restart in tmux once it is idle: " + o.busy.replace(/^its claude is /, "it is ") + ".", "warn"));
   if (o && !o.busy) out.push(kids(el("div", null, "acts"), btn("Restart in tmux", "p", async () => {

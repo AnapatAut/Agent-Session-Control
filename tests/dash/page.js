@@ -66,7 +66,36 @@ check("waiting with no reason: a prompt in its pane", `statusText(F("0001")).sta
 check("waiting: the row's hint, not a why (the sheet says it in Status)",
   `look(F("0001")).hint === "A prompt in its pane, since " + hm(new Date((T - 60) * 1000)) && !look(F("0001")).why`);
 check("waiting for something named: that", `look(Object.assign({}, F("0001"), { waiting_for: "approve Bash" })).hint.startsWith("approve Bash, since ")`);
-check("resurrect on but off: why a reboot will not bring it back", `look(F("0002")).why === "Off, so a reboot won't bring it back." && look(F("0002")).group === "off"`);
+check("resurrect on but off: no line on its row (it keeps its height); its sheet says a reboot brings back only favorites that were on", `(() => { const l = look(F("0002"));
+  return l.group === "off" && l.why === "" && l.resOff === true
+    && l.sheetWhy === "Off now: a reboot brings back only favorites that were on, so not this one until it is turned on." || JSON.stringify(l); })()`);
+check("resurrect on but off: its row's resurrect tag amber, with why in its title; on, or resurrect off: as before", `(() => {
+  const d = document, mk = (tag) => ({ tag, textContent: "", className: "", title: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, addEventListener() {} });
+  document = { createElement: mk };
+  const ids = ["0002", "0003r", "0006"];
+  try {
+    const all = (x) => [x, ...(x.kids || []).flatMap(all)];
+    const tagOf = (e) => all(favRow(e)).filter((x) => x.textContent === "↻ resurrect").map((x) => [x.className, x.title]);
+    const off = tagOf(F("0002")), on = tagOf(Object.assign({}, F("0003"), { id4: "0003r", resurrect: true })), none = tagOf(F("0006"));
+    const why = all(favRow(F("0002"))).filter((x) => x.className.split(" ").includes("why"));
+    return JSON.stringify([off, on, none, why.length]) === JSON.stringify([[["tag wait", "Off now: a reboot brings back only favorites that were on"]], [["tag ", ""]], [], 0])
+      || JSON.stringify([off, on, none, why.map((x) => x.textContent)]);
+  } finally { document = d; for (const i of ids) { rows.delete("fav:" + i); used.delete("fav:" + i); } }
+})()`);
+check("resurrect on but off: its sheet shows why, as a warning under its buttons", `(() => {
+  const d = document, all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {} });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  try {
+    const e = { id4: "0012", name: "r", tmux: "r-0012", cwd: "${HOME}/r", state: "off", resurrect: true, rc: true };
+    const warn = (xs) => xs.flatMap(all).filter((y) => String(y.className || "").split(" ").includes("warn")).map((y) => y.textContent);
+    const off = warn(favSheet(e)), plain = warn(favSheet(Object.assign({}, e, { resurrect: false })));
+    return JSON.stringify([off, plain]) === JSON.stringify([["Off now: a reboot brings back only favorites that were on, so not this one until it is turned on."], []])
+      || JSON.stringify([off, plain]);
+  } finally { document = d; }
+})()`);
 check("off, resurrect off: no why", `look(F("0006")).why === ""`);
 check("boot: the first still off says what it waits for (one on by hand is passed over)",
   `look(F("0004")).label === "Coming back" && look(F("0004")).why === "Starts once memory has stayed under 80% used for 30 s."`);
