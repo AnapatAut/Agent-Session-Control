@@ -417,10 +417,12 @@ seen -F '<div class="lab">MEMORY<span class="det" id="mem-det"></span><button cl
 	&& seen -F '<div class="pop note" id="mem-note" role="dialog" aria-label="About these memory numbers" hidden>Memory numbers may not be exact. Sessions start only below the orange mark.</div>' "$T/page" \
 	&& ok "the memory card: used/total and the i by its label; the i's note a pop-over, hidden until asked (numbers not exact; the orange mark, no figure)" \
 	|| bad "the memory card: used/total and the i by its label; the i's note a pop-over, hidden until asked (numbers not exact; the orange mark, no figure)" "page: $(grep -E 'mem-det|mem-note' "$T/page")"
-seen -F '<div class="foot"><span class="swap" id="swap" hidden></span><button class="key" id="mem-key" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mem-top" hidden></button></div>' "$T/page" \
-	&& seen -F '<div class="pop" id="mem-top" role="dialog" aria-label="Your biggest processes" hidden><div class="sub">Your biggest processes</div><div id="top"></div></div>' "$T/page" \
-	&& ok "the memory card has the swap pill and the key (a button opening your biggest processes) under its bar, all hidden until the state is drawn" \
-	|| bad "the memory card has the swap pill and the key (a button opening your biggest processes) under its bar, all hidden until the state is drawn" "page: $(grep -E 'mem-key|mem-top' "$T/page")"
+seen -F '<div class="foot"><button class="swap" id="swap" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mem-swap" hidden disabled></button><button class="key" id="mem-key" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mem-top" hidden></button></div>' "$T/page" \
+	&& seen -F '<div class="pop" id="mem-top" role="dialog" aria-label="Your biggest in RAM" hidden><div class="sub">Your biggest in RAM</div><div id="top"></div></div>' "$T/page" \
+	&& seen -F '<div class="pop" id="mem-swap" role="dialog" aria-label="Swap by whom" hidden><div class="sub">Swap by whom</div><div id="swap-who"></div><div class="sub sep">Your biggest in swap</div><div id="swap-top"></div></div>' "$T/page" \
+	&& seen -F '$("swap").addEventListener("click", () => toggleMemPop("swap"));' "$REPO/asc/web/app.js" \
+	&& ok "the memory card has the swap pill (a button, off until it has swap by whom) and the key (a button opening your biggest in RAM) under its bar, all hidden until the state is drawn; swap by whom a pop-over of its own" \
+	|| bad "the memory card has the swap pill (a button, off until it has swap by whom) and the key (a button opening your biggest in RAM) under its bar, all hidden until the state is drawn; swap by whom a pop-over of its own" "page: $(grep -E 'mem-key|mem-top|mem-swap' "$T/page") / $(grep -F 'toggleMemPop("swap")' "$REPO/asc/web/app.js")"
 ! seen -F '<summary>Your biggest processes</summary>' "$T/page" && ! seen -E 'id="mem"[^>]* title=' "$T/page" && ! seen -F 'title="Used' "$T/page" \
 	&& ok "no tooltip on the memory card (the i says it), no biggest-processes section at the bottom (the key opens it)" \
 	|| bad "no tooltip on the memory card (the i says it), no biggest-processes section at the bottom (the key opens it)" "page: $(grep -E 'biggest|title="Used' "$T/page")"
@@ -457,6 +459,19 @@ seen -F '.tag.res svg { display: block; width: 14px; height: 14px; }' "$CSS" \
 	&& seen -F '.opt .t.ico { display: flex; align-items: center; gap: 6px; } .opt .t.ico svg { flex: none; width: 16px; height: 16px; }' "$CSS" \
 	&& ok "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" \
 	|| bad "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" "app.css: $(grep -E '\.(tag\.res|t\.ico)' "$CSS")"
+# The swap pill: a button that looks as the pill did (off too: no greying); it wraps on a narrow card
+# (not nowrap, no wider than the card); its arrow while it has a pop-over, a ring while open; a line
+# in its pop-over between by whom and your biggest.
+SW=$(sed -n '/^\.mem \.swap { /,/}/p' "$CSS")  # the whole rule
+seen -F 'border: 0; font: inherit; font-size: 11px; font-weight: 700;' <<<"$SW" && seen -F 'max-width: 100%;' <<<"$SW" && ! seen -F 'nowrap' <<<"$SW" \
+	&& seen -F 'background: var(--line); color: var(--mute); cursor: pointer; }' <<<"$SW" \
+	&& seen -F '.mem .swap:disabled { opacity: 1; cursor: default; }' "$CSS" && seen -F '.mem .swap:not(:disabled)::before { content: ""; position: absolute; inset: -8px -4px; }' "$CSS" \
+	&& seen -F '.mem .swap .chev::after { content: "\25BE"; margin-left: 4px; }' "$CSS" && seen -F '.mem .swap[aria-expanded="true"] .chev::after { content: "\25B4"; }' "$CSS" \
+	&& seen -F '.mem .swap[aria-expanded="true"] { box-shadow: inset 0 0 0 1.5px currentColor; }' "$CSS" \
+	&& seen -F '.mem .swap:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }' "$CSS" \
+	&& seen -F '.mem .pop .sub.sep { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }' "$CSS" \
+	&& ok "the swap pill: a button looking as the pill did (plain: no greying), wrapping on a narrow card, its arrow and a ring while open, a finger's tap target; a line between by whom and your biggest" \
+	|| bad "the swap pill: a button looking as the pill did (plain: no greying), wrapping on a narrow card, its arrow and a ring while open, a finger's tap target; a line between by whom and your biggest" "app.css: $(grep -F '.mem .swap' "$CSS")"
 }
 
 # The config with the name $1, a JSON value as written (dash_conf's modes).
@@ -518,6 +533,35 @@ jq -e '(.top.mine_kb > 0) and (.top.mine_kb >= (.top.mine | map(.mem_kb) | add))
 	&& ok "state: you, other users and the system add up to what is in use (never more than the machine has)" || bad "state: you, other users and the system add up to what is in use (never more than the machine has)" "state: $(state | jq -c '.top | del(.mine)')"
 mem 100000000 99999990
 jq -e '.top.users_kb == 0 and .top.system_kb == 0' <<<"$(state)" >/dev/null && ok "state: less in use than this user's own: the rest is 0, not below" || bad "state: less in use than this user's own: the rest is 0, not below" "state: below 0: $(state | jq -c '.top | del(.mine)')"
+mem 100000000 60000000 8000000 2000000
+jq -e '(.top.swap | keys == ["mine", "mine_kb", "system_kb", "users_kb"]) and (.top.swap.mine | all(keys == ["name", "swap_kb"]))
+	and (.top.swap.mine_kb >= ((.top.swap.mine | map(.swap_kb) | add) // 0)) and (.top.swap.users_kb >= 0) and (.top.swap.system_kb >= 0)
+	and (.top.swap.mine_kb + .top.swap.users_kb + .top.swap.system_kb == 6000000)' <<<"$(state)" >/dev/null \
+	&& ok "state: swap by whom: your biggest in it (names and sizes only), you, other users and the system adding up to the swap in use" \
+	|| bad "state: swap by whom: your biggest in it (names and sizes only), you, other users and the system adding up to the swap in use" "state: $(state | jq -c '.top.swap')"
+mem 100000000 60000000 8000000 9000000; a=$(state | jq -c '[.top.swap.users_kb, .top.swap.system_kb]'); mem 100000000 60000000; b=$(state | jq -c '[.top.swap.users_kb, .top.swap.system_kb]')
+[ "$a" = "[0,0]" ] && [ "$b" = "[0,0]" ] && ok "state: swap: more free than its total (a bad reading), or none: other users and the system 0, not below" \
+	|| bad "state: swap: more free than its total (a bad reading), or none: other users and the system 0, not below" "more free: $a; none: $b"
+python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from asc import dash, live
+me, U = 1001, {"1": 1001, "2": 1001, "3": 1001, "4": 1000, "5": 0, "6": 1002, "7": 1001, "8": 1001}
+class St:
+    def __init__(s, u): s.st_uid = u
+def stat(p):
+    d = p.rsplit("/", 1)[1]
+    if d not in U: raise FileNotFoundError(p)
+    return St(U[d])
+os.getuid, os.stat, os.listdir = (lambda: me), stat, (lambda p: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "self"])
+live.pss_swap_kb = lambda pid: {1: (300, 50), 2: (100, 0), 3: (200, 70), 7: (0, 40), 8: (500, 10)}[pid]
+live.proc_stat = lambda pid: None if pid == 8 else ({1: "claude", 2: "node", 3: "python3", 7: "bash"}[pid], "S")
+live.uid_mem_kb = lambda pid: {4: (1000, 1000, 30), 5: (0, 5000, 400), 6: (1002, 2000, 20)}[pid]
+mem = {"total_kb": 100000, "avail_kb": 90000, "swap_total_kb": 10000, "swap_free_kb": 9000}
+r = dash.top_processes(mem, n=2)
+assert r == {"mine": [{"name": "claude", "mem_kb": 300}, {"name": "python3", "mem_kb": 200}], "mine_kb": 600, "users_kb": 3000, "system_kb": 6400,
+             "swap": {"mine": [{"name": "python3", "swap_kb": 70}, {"name": "claude", "swap_kb": 50}], "mine_kb": 160, "users_kb": 50, "system_kb": 790}}, r
+r = dash.top_processes(dict(mem, swap_free_kb=9900))
+assert r["swap"]["mine_kb"] == 160 and r["swap"]["users_kb"] == 0 and r["swap"]["system_kb"] == 0, r["swap"]' "$REPO" 2>"$T/err" \
+	&& ok "swap by whom: yours by fair share (a process in swap only, not in RAM, too; one gone: neither), other login users by their swap (not root's: the system's), the system the rest; your biggest first, n of them; less in use than yours: 0, not below" \
+	|| bad "swap by whom: yours by fair share (a process in swap only, not in RAM, too; one gone: neither), other login users by their swap (not root's: the system's), the system the rest; your biggest first, n of them; less in use than yours: 0, not below" "$(tail -3 "$T/err")"
 python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from asc import dash
 me = 1001
 assert dash.users_kb([(1000, 5), (60000, 7), (me, 100), (0, 100), (999, 100), (60001, 100), (65534, 100), (100000, 100)], me) == 12
@@ -525,19 +569,33 @@ assert dash.users_kb([], me) == 0
 assert dash.by_whom(10, 3, 2) == (2, 5) and dash.by_whom(10, 3, 100) == (7, 0) and dash.by_whom(10, 30, 5) == (0, 0)' "$REPO" 2>"$T/err" \
 	&& ok "other users: login users only (1000 to 60000), not this user, root, system users, nobody or a container's subuids; at most the rest, the system the rest of it" \
 	|| bad "other users: login users only (1000 to 60000), not this user, root, system users, nobody or a container's subuids; at most the rest, the system the rest of it" "$(tail -3 "$T/err")"
-mkdir -p "$T/proc/1" "$T/proc/2" "$T/proc/3" "$T/proc/4"
-printf 'Name:\tUid:\\t7\nUid:\t1000\t0\t0\t0\nRssFile:\t  9999 kB\nRssAnon:\t  2048 kB\n' > "$T/proc/1/status"  # a name as the kernel escapes it
+mkdir -p "$T/proc/1" "$T/proc/2" "$T/proc/3" "$T/proc/4" "$T/proc/6" "$T/proc/7"
+printf 'Name:\tUid:\\t7\nUid:\t1000\t0\t0\t0\nRssFile:\t  9999 kB\nRssAnon:\t  2048 kB\nVmSwap:\t  512 kB\n' > "$T/proc/1/status"  # a name as the kernel escapes it
 printf 'Name:\tkthreadd\nUid:\t0\t0\t0\t0\n' > "$T/proc/2/status"  # a kernel thread: no RssAnon
 printf 'Name:\tx\n' > "$T/proc/3/status"; printf 'Name:\tx\nUid:\tx\n' > "$T/proc/4/status"
 python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from asc import live
 p = sys.argv[2]
-assert live.uid_anon_kb(1, p) == (1000, 2048), live.uid_anon_kb(1, p)
-assert live.uid_anon_kb(2, p) == (0, 0), live.uid_anon_kb(2, p)
-assert live.uid_anon_kb(3, p) is None and live.uid_anon_kb(4, p) is None and live.uid_anon_kb(5, p) is None
-u = live.uid_anon_kb(os.getpid())
-assert u and u[0] == os.getuid() and u[1] > 0, u' "$REPO" "$T/proc" 2>"$T/err" \
-	&& ok "a process's real uid and own memory (RssAnon) from its status; 0 for a kernel thread; none unreadable or gone" \
-	|| bad "a process's real uid and own memory (RssAnon) from its status; 0 for a kernel thread; none unreadable or gone" "$(tail -3 "$T/err")"
+assert live.uid_mem_kb(1, p) == (1000, 2048, 512), live.uid_mem_kb(1, p)
+assert live.uid_mem_kb(2, p) == (0, 0, 0), live.uid_mem_kb(2, p)
+assert live.uid_mem_kb(3, p) is None and live.uid_mem_kb(4, p) is None and live.uid_mem_kb(5, p) is None
+u = live.uid_mem_kb(os.getpid())
+assert u and u[0] == os.getuid() and u[1] > 0 and u[2] >= 0, u' "$REPO" "$T/proc" 2>"$T/err" \
+	&& ok "a process's real uid, own memory (RssAnon) and swap (VmSwap) from its status; 0 for a kernel thread; none unreadable or gone" \
+	|| bad "a process's real uid, own memory (RssAnon) and swap (VmSwap) from its status; 0 for a kernel thread; none unreadable or gone" "$(tail -3 "$T/err")"
+printf 'Rss:\t  900 kB\nPss:\t  600 kB\nPss_Anon:\t  1 kB\nSwap:\t  80 kB\nSwapPss:\t  40 kB\n' > "$T/proc/6/smaps_rollup"
+printf 'Name:\tx\nUid:\t1000\t0\t0\t0\nVmSwap:\t  80 kB\n' > "$T/proc/6/status"
+printf '1000 25 0 0 0 0 0\n' > "$T/proc/7/statm"; printf 'Name:\tx\nUid:\t1000\t0\t0\t0\nVmSwap:\t  64 kB\n' > "$T/proc/7/status"
+python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from asc import live
+p, page = sys.argv[2], os.sysconf("SC_PAGE_SIZE") // 1024
+assert live.pss_swap_kb(6, p) == (600, 40), live.pss_swap_kb(6, p)
+assert live.pss_swap_kb(7, p) == (25 * page, 64), live.pss_swap_kb(7, p)
+with open(p + "/6/smaps_rollup", "w") as f: f.write("Pss:\t  600 kB\nSwapPss:\t  x kB\n")
+assert live.pss_swap_kb(6, p) == (0, 80), live.pss_swap_kb(6, p)
+assert live.pss_swap_kb(9, p) == (0, 0)
+k, s = live.pss_swap_kb(os.getpid())
+assert k > 0 and s >= 0 and live.pss_kb(os.getpid()) > 0' "$REPO" "$T/proc" 2>"$T/err" \
+	&& ok "your process's fair share of memory and of swap (Pss, SwapPss); smaps_rollup unreadable or half read: its RSS and its status' VmSwap; gone: 0" \
+	|| bad "your process's fair share of memory and of swap (Pss, SwapPss); smaps_rollup unreadable or half read: its RSS and its status' VmSwap; gone: 0" "$(tail -3 "$T/err")"
 mem 32000000 16000000
 jq -e '.server == true' <<<"$s" >/dev/null && ok "state: the tmux server is up" || bad "state: the tmux server is up" "state: server not seen"
 }

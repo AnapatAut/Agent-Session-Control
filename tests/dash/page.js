@@ -369,44 +369,91 @@ check("new: memory short asks to force it, sent forced only after a yes", `(chai
   await act({ action: "new", name: "x", path: "~/x", rc: false });
   return no && sent.length === 2 && !("force_memory" in sent[0]) && sent[1].force_memory === true && sent[1].path === "~/x";
 }))`);
-// The memory card's swap pill and line (a 10 GB swap; memory known unless said).
+// The memory card's swap pill and line (a 10 GB swap; memory known unless said). In a pill a figure's
+// own spaces no-break ( ), so it wraps only after SWAP or before its share.
 const sw = (free, total = 10485760, mem = 33554432) => `JSON.stringify(swapView({ total_kb: ${mem}, swap_total_kb: ${total}, swap_free_kb: ${free} }))`;
-check("swap: nearly full: amber, its sizes and share", `${sw(104858)} === JSON.stringify({ pill: "SWAP 9.9\u202f/\u202f10.0 GB (99%)", hi: true })`);
-check("swap: a third used: grey", `${sw(6815744)} === JSON.stringify({ pill: "SWAP 3.5\u202f/\u202f10.0 GB (35%)", hi: false })`);
-check("swap: used in MB, total in GB: both units", `JSON.parse(${sw(9961472)}).pill === "SWAP 512 MB\u202f/\u202f10.0 GB (5%)"`);
+const NO = { pill: "NO SWAP", hi: false, open: false, used: 0 };
+check("swap: nearly full: amber, its sizes and share; its pop-over", `${sw(104858)} === JSON.stringify({ pill: "SWAP 9.9 / 10.0 GB (99%)", hi: true, open: true, used: 10380902 })`);
+check("swap: a third used: grey", `${sw(6815744)} === JSON.stringify({ pill: "SWAP 3.5 / 10.0 GB (35%)", hi: false, open: true, used: 3670016 })`);
+check("swap: used in MB, total in GB: both units", `JSON.parse(${sw(9961472)}).pill === "SWAP 512 MB / 10.0 GB (5%)"`);
+check("swap: the pill breaks only after SWAP and before its share, never inside a figure", `JSON.stringify(JSON.parse(${sw(9961472)}).pill.split(/[  -​]/))
+  === JSON.stringify(["SWAP", "512 MB / 10.0 GB", "(5%)"])`);
 check("swap: amber from 90% (as shown, rounded): 90% and 89.5% amber, 89.4% grey", `JSON.parse(${sw(1048576)}).hi === true
   && JSON.parse(${sw(1101004)}).pill.endsWith(" (90%)") && JSON.parse(${sw(1101004)}).hi === true
   && JSON.parse(${sw(1111491)}).pill.endsWith(" (89%)") && JSON.parse(${sw(1111491)}).hi === false`);
-check("swap: all free: 0 MB, 0%, grey", `${sw(10485760)} === JSON.stringify({ pill: "SWAP 0 MB\u202f/\u202f10.0 GB (0%)", hi: false })`);
-check("swap: more free than its total (a bad reading): 0%, never below", `JSON.parse(${sw(20000000)}).pill === "SWAP 0 MB\u202f/\u202f10.0 GB (0%)"`);
+check("swap: its pop-over once the pill shows 1 MB in use: 511 kB (0 MB) plain, 512 kB (1 MB) a button", `JSON.parse(${sw(10485760 - 511)}).open === false
+  && JSON.parse(${sw(10485760 - 511)}).pill.startsWith("SWAP 0\u00a0MB") && JSON.parse(${sw(10485760 - 512)}).open === true
+  && JSON.parse(${sw(10485760 - 512)}).pill.startsWith("SWAP 1\u00a0MB") && JSON.parse(${sw(10485760 - 512)}).used === 512`);
+check("swap: all free: 0 MB, 0%, grey, plain", `${sw(10485760)} === JSON.stringify({ pill: "SWAP 0 MB / 10.0 GB (0%)", hi: false, open: false, used: 0 })`);
+check("swap: more free than its total (a bad reading): 0%, never below", `JSON.parse(${sw(20000000)}).pill === "SWAP 0 MB / 10.0 GB (0%)"
+  && JSON.parse(${sw(20000000)}).open === false`);
 check("swap: a total near the float limit: 100%, never Infinity", `JSON.parse(${sw(0, 1e308)}).pill.endsWith(" (100%)")`);
-check("swap: free below 0 (a bad reading): all used, never over 100%", `JSON.parse(${sw(-1048576)}).pill === "SWAP 10.0\u202f/\u202f10.0 GB (100%)"`);
-check("swap: a total below 0 or not a number (a bad reading): NO SWAP", `JSON.parse(${sw(0, -10485760)}).pill === "NO SWAP"
-  && JSON.parse(${sw(0, '"10485760"')}).pill === "NO SWAP" && JSON.parse(${sw(0, "null")}).pill === "NO SWAP"`);
-check("swap: none on the machine: NO SWAP, grey", `${sw(0, 0)} === JSON.stringify({ pill: "NO SWAP", hi: false })`);
+check("swap: free below 0 (a bad reading): all used, never over 100%", `JSON.parse(${sw(-1048576)}).pill === "SWAP 10.0 / 10.0 GB (100%)"`);
+check("swap: a total below 0 or not a number (a bad reading): NO SWAP, plain", `${sw(0, -10485760)} === JSON.stringify(${JSON.stringify(NO)})
+  && ${sw(0, '"10485760"')} === JSON.stringify(${JSON.stringify(NO)}) && ${sw(0, "null")} === JSON.stringify(${JSON.stringify(NO)})`);
+check("swap: none on the machine: NO SWAP, grey, plain", `${sw(0, 0)} === JSON.stringify(${JSON.stringify(NO)})`);
 check("swap: memory itself unknown: no pill", `swapView({ total_kb: 0, swap_total_kb: 0, swap_free_kb: 0 }) === null`);
+// Swap by whom (swapUse): you 300 MB, other users 0, the system 900 MB of 1.2 GB in use; your
+// biggest in it: claude 210 MB, node 60 MB, python3 30 MB (as the server sends them, biggest first).
+const SWAPW = "{ mine: [{ name: \"claude\", swap_kb: 215040 }, { name: \"node\", swap_kb: 61440 }, { name: \"python3\", swap_kb: 30720 }], mine_kb: 307200, users_kb: 0, system_kb: 921600 }";
+const SV = "{ pill: \"\", hi: false, open: true, used: 1228800 }";
+check("swap by whom: you, other users, the system as shown (adding up to swap in use as shown), your biggest in it",
+  `JSON.stringify(swapUse({ top: { swap: ${SWAPW} } }, ${SV})) === JSON.stringify({
+    who: [{ name: "You", kb: 307200, shown: "300 MB" }, { name: "Others", kb: 0, shown: "0 MB" }, { name: "System", kb: 921600, shown: "900 MB" }],
+    mine: [{ name: "claude", swap_kb: 215040 }, { name: "node", swap_kb: 61440 }, { name: "python3", swap_kb: 30720 }] })`);
+check("swap by whom: none while the pill is plain (0 MB, NO SWAP) or memory unknown", `swapUse({ top: { swap: ${SWAPW} } }, { pill: "", hi: false, open: false, used: 511 }) === null
+  && swapUse({ top: { swap: ${SWAPW} } }, null) === null`);
+check("swap by whom: an older server (no swap in top, no top), a figure below 0 or not a number, or no list: none", `[{}, { top: {} }, { top: { swap: null } },
+  { top: { swap: { mine: [], mine_kb: 1, users_kb: -1, system_kb: 0 } } }, { top: { swap: { mine: [], mine_kb: "1", users_kb: 0, system_kb: 0 } } },
+  { top: { swap: { mine: [], mine_kb: 1, users_kb: 0 } } }, { top: { swap: { mine_kb: 1, users_kb: 0, system_kb: 0 } } },
+  { top: { swap: { mine: "x", mine_kb: 1, users_kb: 0, system_kb: 0 } } }].every((s) => swapUse(s, ${SV}) === null)`);
+check("swap by whom: a process without a name or a size above 0 is left out of the list", `JSON.stringify(swapUse({ top: { swap: { mine_kb: 1, users_kb: 0, system_kb: 0,
+  mine: [null, { name: 7, swap_kb: 9 }, { name: "a", swap_kb: 0 }, { name: "b", swap_kb: "9" }, { name: "c", swap_kb: NaN }, { name: "d", swap_kb: 2048 }] } } }, ${SV}).mine)
+  === JSON.stringify([{ name: "d", swap_kb: 2048 }])`);
 // The memory card drawn (drawMem) on stand-in elements, one state after another: what the swap
-// pill and the used/total by the label show after the last. Memory 26.0 of 32.0 GB used, a 10 GB swap.
-const card = (...frees) => `(() => {
+// pill, its pop-over's rows and the used/total by the label show after the last. Memory 26.0 of
+// 32.0 GB used, a 10 GB swap; a state's swap by whom is SWAPW unless given (`swaps`, one per state).
+const card = (frees, swaps = []) => `(() => {
   const els = {}, saved = document;
-  const mk = () => { const e = { hidden: false, textContent: "", style: {}, cls: new Set(), kids: [] };
-    e.classList = { toggle: (c, on) => (on ? e.cls.add(c) : e.cls.delete(c)) };
+  const mk = () => { const e = { hidden: false, disabled: false, textContent: "", style: { setProperty() {} }, cls: new Set(), kids: [], attr: {} };
+    e.classList = { toggle: (c, on) => (on ? e.cls.add(c) : e.cls.delete(c)) }; e.setAttribute = (k, v) => { e.attr[k] = v; };
     e.replaceChildren = (...k) => { e.kids = k; }; return e; };
+  const text = (x) => x.text ?? (x.textContent || "") + (x.kids || []).map(text).join("|");
   document = { getElementById: (id) => els[id] || (els[id] = mk()), createTextNode: (t) => ({ text: t }),
-    createElement: (tag) => ({ tag }) };
+    createElement: (tag) => { const e = { tag, kids: [] }; e.append = (c) => e.kids.push(c); return e; } };
   try {
-    for (const f of ${JSON.stringify(frees)})
-      drawMem({ favorites: [], on: 0, memory: f === "unknown" ? { total_kb: 0, avail_kb: 0, avail_pct: 0, warn: true }
+    ${JSON.stringify(frees)}.forEach((f, i) => {
+      const sw = ${JSON.stringify(swaps)}[i];
+      drawMem({ favorites: [], on: 0, top: { mine: [], mine_kb: 1, users_kb: 0, system_kb: 0, swap: sw === undefined ? ${SWAPW} : sw },
+        memory: f === "unknown" ? { total_kb: 0, avail_kb: 0, avail_pct: 0, warn: true }
         : { total_kb: 33554432, avail_kb: 6291456, avail_pct: 18.8, warn: false, swap_total_kb: f === "none" ? 0 : 10485760, swap_free_kb: f === "none" ? 0 : f } });
+    });
   } finally { document = saved; }
-  const w = els.swap;
-  return JSON.stringify({ hidden: w.hidden, pill: w.textContent, hi: w.cls.has("hi"), det: els["mem-det"].kids.map((k) => k.text ?? k.tag).join("|") });
+  const w = els.swap, rows = (id) => (els[id] ? els[id].kids.map((r) => r.className + ":" + r.kids.map(text).join(" ") + (r.kids.length ? "" : r.textContent)) : null);
+  return JSON.stringify({ hidden: w.hidden, pill: w.kids.map(text).join(""), chev: w.kids.slice(1).map((k) => k.className).join(), off: w.disabled,
+    hi: w.cls.has("hi"), det: els["mem-det"].kids.map((k) => k.text ?? k.tag).join("|"), open: memPop, exp: w.attr["aria-expanded"] || null,
+    who: rows("swap-who"), top: rows("swap-top") });
 })()`;
-check("swap card: nearly full: the pill shown and amber; the details memory's only", `${card(104858)} === JSON.stringify({ hidden: false, pill: "SWAP 9.9\u202f/\u202f10.0 GB (99%)", hi: true,
-  det: "26.0\u202f/\u202f32.0 GB" })`);
-check("swap card: amber, then a third used: grey again", `JSON.parse(${card(104858, 6815744)}).hi === false && JSON.parse(${card(104858, 6815744)}).pill === "SWAP 3.5\u202f/\u202f10.0 GB (35%)"`);
-check("swap card: no swap: NO SWAP", `${card("none")} === JSON.stringify({ hidden: false, pill: "NO SWAP", hi: false, det: "26.0\u202f/\u202f32.0 GB" })`);
-check("swap card: shown, then memory unknown: the pill hidden", `JSON.parse(${card(104858, "unknown")}).hidden === true`);
+const C = (frees, swaps) => `JSON.parse(${card(frees, swaps)})`;
+check("swap card: nearly full: the pill shown and amber, a button with its arrow; the details memory's only", `(() => { const c = ${C([104858])};
+  return c.hidden === false && c.pill === "SWAP 9.9 / 10.0 GB (99%)" && c.chev === "chev" && c.off === false && c.hi === true
+    && c.det === "26.0 / 32.0 GB"; })()`);
+check("swap card: its pop-over: by whom as three plain rows (no swatches), then your biggest in it", `(() => { const c = ${C([9256960])};
+  return JSON.stringify([c.who, c.top]) === JSON.stringify([["proc:You 300 MB", "proc:Others 0 MB", "proc:System 900 MB"],
+    ["proc:claude 210 MB", "proc:node 60 MB", "proc:python3 30 MB"]]) || JSON.stringify([c.who, c.top]); })()`);
+check("swap card: none of yours in swap: the list says so", `JSON.stringify(${C([9256960], [{ mine: [], mine_kb: 0, users_kb: 0, system_kb: 1228800 }])}.top)
+  === JSON.stringify(["proc none:None of yours is in swap."])`);
+check("swap card: amber, then a third used: grey again", `${C([104858, 6815744])}.hi === false && ${C([104858, 6815744])}.pill === "SWAP 3.5 / 10.0 GB (35%)"`);
+check("swap card: 0 MB in use: plain (off, no arrow); 1 MB: a button again", `(() => { const a = ${C([10485760 - 511])}, b = ${C([10485760 - 511, 10485760 - 512])};
+  return a.off === true && a.chev === "" && a.pill === "SWAP 0 MB / 10.0 GB (0%)" && b.off === false && b.chev === "chev"; })()`);
+check("swap card: no swap: NO SWAP, plain", `(() => { const c = ${C(["none"])};
+  return c.hidden === false && c.pill === "NO SWAP" && c.off === true && c.chev === "" && c.hi === false && c.det === "26.0 / 32.0 GB"; })()`);
+check("swap card: an older server (no swap by whom): the pill plain, as before", `(() => { const c = ${C([104858], [null])}; return c.off === true && c.chev === "" && c.hi === true; })()`);
+check("swap card: shown, then memory unknown: the pill hidden (and off)", `(() => { const c = ${C([104858, "unknown"])}; return c.hidden === true && c.off === true; })()`);
+check("swap card: its pop-over open, then swap at 0 MB: closed, its pill no longer expanded; open with swap in use: stays open", `(() => {
+  memPop = "swap";
+  try { const a = ${C([104858, 10485760])}; memPop = "swap"; const b = ${C([104858])};
+    return a.open === null && a.exp === "false" && b.open === "swap"; } finally { memPop = null; } })()`);
 check("memory card: high memory: the card's own class high, never warn (the notes' amber style); off again below", `(() => {
   const els = {}, saved = document;
   const mk = () => { const e = { hidden: false, textContent: "", style: {}, cls: new Set() };
@@ -478,28 +525,32 @@ check("memory key: wrapped: Sys; on one line: System; wrapped before, one line n
   && ${fit([0, 0, 0], [])} === "" && ${fit([0, 0, 0], ["short"])} === "" && ${fit([0, 0, 18], ["short"])} === "short"`);
 // The memory card's pop-overs (setMemPop, toggleMemPop, placePops, memPopClick, memPopKey) on stand-ins:
 // the card (its width), the key (a button: its place in the card, its first part You's place in it),
-// the i (its place), the two pop-overs (their widths). Each run starts with none open; `steps` runs inside; returns `look` (JSON).
+// the i (its place), the swap pill (its place; off: plain), the three pop-overs (their widths). Each run
+// starts with none open; `steps` runs inside; returns `look` (JSON).
 const popRig = (steps, look, geo = {}) => `(() => {
   const saved = document, g = Object.assign({ card: 358, keyLeft: 8, youLeft: 8, keyTop: 120, keyH: 20, popW: 240, parts: 4, keyHidden: false,
-    iLeft: 168, noteW: 260 }, ${JSON.stringify(geo)});
+    iLeft: 168, noteW: 260, swLeft: 16, swTop: 146, swH: 19, swOff: false, swHidden: false }, ${JSON.stringify(geo)});
   const attrs = (e) => { e.attr = {}; e.setAttribute = (k, v) => { e.attr[k] = v; }; e.getAttribute = (k) => (k in e.attr ? e.attr[k] : null);
     e.focused = 0; e.focus = () => { e.focused++; }; e.setAttribute("aria-expanded", "false"); return e; };
   const you = { offsetLeft: g.youLeft };
   const key = attrs({ hidden: g.keyHidden, offsetLeft: g.keyLeft, offsetTop: g.keyTop, offsetHeight: g.keyH, get firstElementChild() { return g.parts ? you : null; } });
   const about = attrs({ hidden: false, offsetLeft: g.iLeft, offsetWidth: 18, offsetTop: 0, offsetHeight: 18 });
   const pane = (w) => ({ hidden: true, offsetWidth: w, style: { vars: {}, setProperty(k, v) { this.vars[k] = v; } } });
-  const pop = pane(g.popW), note = pane(g.noteW);
-  const els = { mem: { clientWidth: g.card }, "mem-key": key, "mem-top": pop, "mem-about": about, "mem-note": note };
+  const swb = attrs({ hidden: g.swHidden, disabled: g.swOff, offsetLeft: g.swLeft, offsetWidth: 150, offsetTop: g.swTop, offsetHeight: g.swH });
+  const pop = pane(g.popW), note = pane(g.noteW), swp = pane(240);
+  const els = { mem: { clientWidth: g.card }, "mem-key": key, "mem-top": pop, "mem-about": about, "mem-note": note, swap: swb, "mem-swap": swp };
   document = { getElementById: (id) => els[id] };
-  const inside = { closest: (s) => (s === "#mem-top, #mem-key, #mem-note, #mem-about" ? pop : null) }, elsewhere = { closest: () => null };
+  const inside = { closest: (s) => (s === "#mem-top, #mem-key, #mem-note, #mem-about, #mem-swap, #swap" ? pop : null) }, elsewhere = { closest: () => null };
   try { memPop = null; ${steps}; return JSON.stringify(${look}); } finally { memPop = null; document = saved; }
 })()`;
-const popState = `{ open: memPop, top: !pop.hidden, note: !note.hidden, key: key.getAttribute("aria-expanded"), i: about.getAttribute("aria-expanded") }`;
-const shut = { open: null, top: false, note: false, key: "false", i: "false" };
-const topOpen = { open: "top", top: true, note: false, key: "true", i: "false" };
-const noteOpen = { open: "note", top: false, note: true, key: "false", i: "true" };
+const popState = `{ open: memPop, top: !pop.hidden, note: !note.hidden, swap: !swp.hidden, key: key.getAttribute("aria-expanded"),
+  i: about.getAttribute("aria-expanded"), sw: swb.getAttribute("aria-expanded") }`;
+const shut = { open: null, top: false, note: false, swap: false, key: "false", i: "false", sw: "false" };
+const topOpen = { open: "top", top: true, note: false, swap: false, key: "true", i: "false", sw: "false" };
+const noteOpen = { open: "note", top: false, note: true, swap: false, key: "false", i: "true", sw: "false" };
+const swapOpen = { open: "swap", top: false, note: false, swap: true, key: "false", i: "false", sw: "true" };
 const geoOf = (w) => `{ left: ${w}.style.left, top: ${w}.style.top, arrow: ${w}.style.vars["--arrow"] }`;
-check("pop-over: the key opens your biggest processes under it (10px below: the arrow's tip clear of it), its arrow at You; a phone: kept 8px in from the card's left",
+check("pop-over: the key opens your biggest in RAM under it (10px below: the arrow's tip clear of it), its arrow at You; a phone: kept 8px in from the card's left",
   `${popRig('toggleMemPop("top")', `[${popState}, ${geoOf("pop")}]`)} === JSON.stringify([${JSON.stringify(topOpen)}, { left: "8px", top: "150px", arrow: "12px" }])`);
 check("pop-over: a computer (the key on the right): from 10px left of You, its arrow at You (You's place in the key added to the key's)",
   `${popRig('toggleMemPop("top")', geoOf("pop"), { card: 1053, keyLeft: 732 })} === JSON.stringify({ left: "730px", top: "150px", arrow: "14px" })`);
@@ -529,6 +580,19 @@ check("pop-over: Esc closes the open one, the keyboard back on its own button; a
   && ${popRig('toggleMemPop("note"); memPopKey({ key: "Escape" })', `[${popState}, key.focused, about.focused]`)} === JSON.stringify([${JSON.stringify(shut)}, 0, 1])
   && ${popRig('toggleMemPop("top"); memPopKey({ key: "Enter" })', popState)} === JSON.stringify(${JSON.stringify(topOpen)})
   && ${popRig('memPopKey({ key: "Escape" })', "[key.focused, about.focused]")} === "[0,0]"`);
+check("pop-over: the swap pill opens swap by whom under it (10px below), its arrow 24px into the pill (by its SWAP); kept in the card",
+  `${popRig('toggleMemPop("swap")', `[${popState}, ${geoOf("swp")}]`)} === JSON.stringify([${JSON.stringify(swapOpen)}, { left: "20px", top: "175px", arrow: "14px" }])
+  && ${popRig('toggleMemPop("swap")', geoOf("swp"), { card: 1053, swLeft: 900 })} === JSON.stringify({ left: "805px", top: "175px", arrow: "113px" })`);
+check("pop-over: the swap one with the others, one at a time; its own pill again closes it",
+  `${popRig('toggleMemPop("top"); toggleMemPop("swap")', popState)} === JSON.stringify(${JSON.stringify(swapOpen)})
+  && ${popRig('toggleMemPop("swap"); toggleMemPop("note")', popState)} === JSON.stringify(${JSON.stringify(noteOpen)})
+  && ${popRig('toggleMemPop("swap"); toggleMemPop("swap")', popState)} === JSON.stringify(${JSON.stringify(shut)})`);
+check("pop-over: the swap pill plain (off) or hidden: its pop-over not shown, even if asked",
+  `JSON.parse(${popRig('toggleMemPop("swap")', popState, { swOff: true })}).swap === false && JSON.parse(${popRig('toggleMemPop("swap")', popState, { swHidden: true })}).swap === false`);
+check("pop-over: the swap one: a click inside it or on its pill leaves it open, elsewhere closes it; Esc closes it, the keyboard back on the pill",
+  `${popRig('toggleMemPop("swap"); memPopClick({ target: inside })', popState)} === JSON.stringify(${JSON.stringify(swapOpen)})
+  && ${popRig('toggleMemPop("swap"); memPopClick({ target: elsewhere })', popState)} === JSON.stringify(${JSON.stringify(shut)})
+  && ${popRig('toggleMemPop("swap"); memPopKey({ key: "Escape" })', `[${popState}, swb.focused, key.focused]`)} === JSON.stringify([${JSON.stringify(shut)}, 1, 0])`);
 check("pop-over: open stays open through a redraw; memory unknown hides it; known again shows it",
   `JSON.parse(${byWhom(TOP)}).pop === true && (() => { memPop = "top"; try { return JSON.parse(${byWhom(TOP)}).pop === false
     && JSON.parse(${byWhom(TOP, '"unknown"')}).pop === true && JSON.parse(${byWhom('"unknown"', TOP)}).pop === false; } finally { memPop = null; } })()`);

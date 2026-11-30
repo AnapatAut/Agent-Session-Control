@@ -269,13 +269,15 @@ def by_whom(used, mine, users):
 
 
 def top_processes(mem, n=5):
-    """This user's n biggest processes (name and size only: command lines can hold paths and
+    """This user's n biggest processes in RAM (name and size only: command lines can hold paths and
     arguments), all of this user's together (mine_kb), and the rest of the memory in use in two
     totals with no names (R7): other login users' (users_kb, an estimate: users_kb()), and the
     system's (system_kb: root and services, containers, the kernel, tmpfs and what other users
     share). What is in use is total less available, as the memory card shows; the three add up
-    to it, and none is below 0."""
-    me, mine, others = os.getuid(), [], []
+    to it, and none is below 0. Swap the same way (swap): this user's n biggest in it (their fair
+    share, SwapPss), all of this user's, other login users' (their VmSwap: an estimate) and the
+    system's (the rest: swapped tmpfs and shared memory too) of the swap in use (total less free)."""
+    me, mine, swapped, others = os.getuid(), [], [], []
     for d in os.listdir("/proc"):
         if not d.isdigit():
             continue
@@ -284,18 +286,24 @@ def top_processes(mem, n=5):
         except OSError:
             continue
         if not own:
-            ua = live.uid_anon_kb(int(d))
-            if ua:
-                others.append(ua)
+            um = live.uid_mem_kb(int(d))
+            if um:
+                others.append(um)
             continue
-        kb = live.pss_kb(int(d))
+        kb, sw = live.pss_swap_kb(int(d))
         st = live.proc_stat(int(d))
         if st and kb:
             mine.append({"name": st[0], "mem_kb": kb})
+        if st and sw:
+            swapped.append({"name": st[0], "swap_kb": sw})
     mine.sort(key=lambda p: p["mem_kb"], reverse=True)
-    total = sum(p["mem_kb"] for p in mine)
-    users, system = by_whom(mem["total_kb"] - mem["avail_kb"], total, users_kb(others, me))
-    return {"mine": mine[:n], "mine_kb": total, "users_kb": users, "system_kb": system}
+    swapped.sort(key=lambda p: p["swap_kb"], reverse=True)
+    total, swap_total = sum(p["mem_kb"] for p in mine), sum(p["swap_kb"] for p in swapped)
+    users, system = by_whom(mem["total_kb"] - mem["avail_kb"], total, users_kb([(u, a) for u, a, _ in others], me))
+    swap_users, swap_system = by_whom(mem["swap_total_kb"] - mem["swap_free_kb"], swap_total,
+                                      users_kb([(u, s) for u, _, s in others], me))
+    return {"mine": mine[:n], "mine_kb": total, "users_kb": users, "system_kb": system,
+            "swap": {"mine": swapped[:n], "mine_kb": swap_total, "users_kb": swap_users, "system_kb": swap_system}}
 
 
 def boot_status():

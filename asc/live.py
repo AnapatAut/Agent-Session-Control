@@ -240,21 +240,22 @@ def children_map():
     return kids
 
 
-def rss_kb(pid):
+def rss_kb(pid, proc="/proc"):
     try:
-        with open(f"/proc/{pid}/statm", encoding="ascii") as f:
+        with open(f"{proc}/{pid}/statm", encoding="ascii") as f:
             return int(f.read().split()[1]) * (os.sysconf("SC_PAGE_SIZE") // 1024)
     except (OSError, ValueError, IndexError):
         return 0
 
 
-def uid_anon_kb(pid, proc="/proc"):
-    """(real uid, anonymous memory in kB) of a PID, from /proc/<pid>/status: readable for every
-    user's process (smaps_rollup is not). RssAnon is the process's own heap and stacks, so adding
-    it up over processes counts little twice (full RSS counts each shared page once per process);
-    0 for a process without it (a kernel thread). None when it cannot be read (gone meanwhile).
-    The first Uid: and RssAnon: lines only: the Name: line before them is escaped by the kernel."""
-    uid = anon = None
+def uid_mem_kb(pid, proc="/proc"):
+    """(real uid, anonymous memory in kB, swap in kB) of a PID, from /proc/<pid>/status: readable
+    for every user's process (smaps_rollup is not). RssAnon is the process's own heap and stacks, so
+    adding it up over processes counts little twice (full RSS counts each shared page once per
+    process); VmSwap its pages in swap (one shared by two processes counts in each). 0 for a process
+    without them (a kernel thread). None when it cannot be read (gone meanwhile). The first Uid:,
+    RssAnon: and VmSwap: lines only: the Name: line before them is escaped by the kernel."""
+    uid = anon = swap = None
     try:
         with open(f"{proc}/{pid}/status", encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -262,23 +263,39 @@ def uid_anon_kb(pid, proc="/proc"):
                     uid = int(line.split()[1])
                 elif anon is None and line.startswith("RssAnon:"):
                     anon = int(line.split()[1])
+                elif swap is None and line.startswith("VmSwap:"):
+                    swap = int(line.split()[1])
     except (OSError, ValueError, IndexError):
         return None
-    return None if uid is None else (uid, anon or 0)
+    return None if uid is None else (uid, anon or 0, swap or 0)
+
+
+def pss_swap_kb(pid, proc="/proc"):
+    """A process's fair share of memory and of swap, in kB (PSS and SwapPss: a page shared by n
+    processes counts 1/n in each, so the claude binary's code, shared by every claude, is not counted
+    again per session). Where smaps_rollup cannot be read (another user's process, or one of this
+    user's that is not dumpable: sshd's, gpg-agent): RSS, and the swap its status gives (VmSwap)."""
+    pss = swap = None
+    try:
+        with open(f"{proc}/{pid}/smaps_rollup", encoding="ascii") as f:
+            for line in f:
+                if pss is None and line.startswith("Pss:"):
+                    pss = int(line.split()[1])
+                elif swap is None and line.startswith("SwapPss:"):
+                    swap = int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pss = swap = None  # half read: neither
+    if pss is None:
+        pss = rss_kb(pid, proc)
+    if swap is None:
+        u = uid_mem_kb(pid, proc)
+        swap = u[2] if u else 0
+    return pss, swap
 
 
 def pss_kb(pid):
-    """A process's fair share of memory (PSS: a page shared by n processes counts 1/n in each,
-    so the claude binary's code, shared by every claude, is not counted again per session);
-    RSS when it cannot be read (another user's process)."""
-    try:
-        with open(f"/proc/{pid}/smaps_rollup", encoding="ascii") as f:
-            for line in f:
-                if line.startswith("Pss:"):
-                    return int(line.split()[1])
-    except (OSError, ValueError, IndexError):
-        pass
-    return rss_kb(pid)
+    """A process's fair share of memory (pss_swap_kb's first)."""
+    return pss_swap_kb(pid)[0]
 
 
 def tree_mem_kb(pid, kids):

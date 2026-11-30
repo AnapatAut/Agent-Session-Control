@@ -48,14 +48,27 @@ function pair(a, b) {
 }
 // Swap is shown, never gated on. Amber from SWAP_HI% used: free swap at earlyoom's default limit
 // (-s 10) or under, so only memory is left before its next kill. null: memory itself is unknown.
-const SWAP_HI = 90;
+// The pill wraps only after SWAP and before its share (the figures' spaces no-break); its pop-over
+// (swap by whom) only once it shows 1 MB or more in use (SWAP_OPEN kB, as size() rounds: open, used),
+// never one that says only 0 MB.
+const SWAP_HI = 90, SWAP_OPEN = 512;
 function swapView(m) {
   if (!m.total_kb) return null;
   const total = m.swap_total_kb;  // not a positive number (none, or a bad reading): no swap
-  if (!(Number.isFinite(total) && total > 0)) return { pill: "NO SWAP", hi: false };
+  if (!(Number.isFinite(total) && total > 0)) return { pill: "NO SWAP", hi: false, open: false, used: 0 };
   const free = Math.min(total, Math.max(0, Number.isFinite(m.swap_free_kb) ? m.swap_free_kb : 0));
   const used = total - free, pct = Math.round(used / total * 100);  // divided first: 0 to 100, never Infinity
-  return { pill: `SWAP ${pair(used, total)} (${pct}%)`, hi: pct >= SWAP_HI };
+  return { pill: `SWAP ${pair(used, total).replace(/ /g, "\u00a0")} (${pct}%)`, hi: pct >= SWAP_HI, open: used >= SWAP_OPEN, used };
+}
+// Swap in use by whom, for the swap pill's pop-over: you (your fair share), other login users (an
+// estimate), the system (the rest), each as shown (shares: they add up to swap in use as shown), and
+// your biggest in it (names and sizes). null: no pop-over (swapView not open, or an older server).
+function swapUse(s, sv) {
+  const w = (s.top || {}).swap, kb = w ? [w.mine_kb, w.users_kb, w.system_kb] : [];
+  if (!sv || !sv.open || !kb.every((v) => Number.isFinite(v) && v >= 0) || !kb.length || !Array.isArray(w.mine)) return null;
+  const shown = shares(kb, sv.used);
+  return { who: ["You", "Others", "System"].map((name, i) => ({ name, kb: kb[i], shown: shown[i] })),
+           mine: w.mine.filter((p) => p && typeof p.name === "string" && Number.isFinite(p.swap_kb) && p.swap_kb > 0) };
 }
 // The memory a list of favorites uses ("" when none is known).
 function usage(favs) { return size(favs.reduce((a, e) => a + (e.mem_kb || 0), 0)); }
@@ -293,10 +306,11 @@ function fitKey() {
   k.classList.remove("short");
   k.classList.toggle("short", items[items.length - 1].offsetTop > items[0].offsetTop);
 }
-// The memory card's two pop-overs, one open at a time: your biggest processes (the key opens it) and
-// the note on the numbers (the i). Kept open across redraws; closed by its button again, by the other
-// opening, by a click elsewhere, or by Esc. POPS: which -> [its button, the pop-over].
-const POPS = { top: ["mem-key", "mem-top"], note: ["mem-about", "mem-note"] };
+// The memory card's three pop-overs, one open at a time: your biggest in RAM (the key opens it), the
+// note on the numbers (the i) and swap by whom (the swap pill, while it has one). Kept open across
+// redraws; closed by its button again, by another opening, by a click elsewhere, or by Esc; the swap
+// one also once its pill shows 0 MB in use again (plain). POPS: which -> [its button, the pop-over].
+const POPS = { top: ["mem-key", "mem-top"], note: ["mem-about", "mem-note"], swap: ["swap", "mem-swap"] };
 let memPop = null;
 function setMemPop(which) {
   memPop = which;
@@ -305,14 +319,15 @@ function setMemPop(which) {
 }
 function toggleMemPop(which) { setMemPop(memPop === which ? null : which); }
 // Each pop-over under its button, inside the card's width, its arrow at what opened it (the key's
-// first part, You; the i's middle); hidden when not the open one, or its button hidden (memory
-// unknown) or empty. Offsets: a button's from the card (positioned); You's from the key (positioned too).
+// first part, You; the i's middle; 24px into the swap pill, by its SWAP); hidden when not the open
+// one, or its button hidden (memory unknown), off (a plain swap pill) or empty. Offsets: a button's
+// from the card (positioned); You's from the key (positioned too).
 function placePops() {
   for (const [k, [btnId, popId]] of Object.entries(POPS)) {
     const p = $(popId), b = $(btnId), you = k === "top" ? b.firstElementChild : b;
-    p.hidden = memPop !== k || b.hidden || !you;
+    p.hidden = memPop !== k || b.hidden || b.disabled || !you;
     if (p.hidden) continue;
-    const x = k === "top" ? b.offsetLeft + you.offsetLeft + 10 : b.offsetLeft + b.offsetWidth / 2;
+    const x = k === "top" ? b.offsetLeft + you.offsetLeft + 10 : k === "swap" ? b.offsetLeft + 24 : b.offsetLeft + b.offsetWidth / 2;
     const left = Math.max(8, Math.min(x - 20, $("mem").clientWidth - p.offsetWidth - 8));
     p.style.left = left + "px";
     p.style.top = b.offsetTop + b.offsetHeight + 10 + "px";  // the arrow's tip (8.5px up) clear of the button
@@ -323,7 +338,7 @@ function placePops() {
 // the open one.
 function memPopClick(ev) {
   const t = ev.target;
-  if (memPop && !(t && t.closest && t.closest("#mem-top, #mem-key, #mem-note, #mem-about"))) setMemPop(null);
+  if (memPop && !(t && t.closest && t.closest("#mem-top, #mem-key, #mem-note, #mem-about, #mem-swap, #swap"))) setMemPop(null);
 }
 // Esc, while one is open: closes it, the keyboard back on its button.
 function memPopKey(ev) {
@@ -332,6 +347,8 @@ function memPopKey(ev) {
   setMemPop(null);
   $(btn).focus();
 }
+// A process (or a part of swap by whom) in a pop-over: its name, its size as shown.
+function procRow(name, shown) { return kids(el("div", null, "proc"), el("span", name), el("span", shown, "mono")); }
 // One part of the key: its swatch (CSS), its name (the end a wrapped key drops), its figure.
 function keyItem({ k, name, end, shown }) {
   return kids(el("span", null, "k-" + k), document.createTextNode(name), end ? el("span", end, "end") : null,
@@ -347,10 +364,16 @@ function drawMem(s) {
   for (const { k, kb } of uv || [{ k: "you", kb: 1 }, { k: "users", kb: 0 }, { k: "sys", kb: 0 }]) $("mem-" + k).style.flexGrow = String(kb);
   $("mem-key").hidden = !uv;
   $("mem-key").replaceChildren(...(uv || []).map(keyItem), ...(uv ? [el("span", null, "chev")] : []));
-  fitKey(); placePops();  // the key's width, then the open pop-over under it
-  const sv = swapView(m);
-  $("swap").hidden = !sv;
-  if (sv) { $("swap").textContent = sv.pill; $("swap").classList.toggle("hi", sv.hi); }
+  const sv = swapView(m), su = swapUse(s, sv), w = $("swap");  // a pop-over (su): the pill a button with its arrow
+  w.hidden = !sv;
+  w.disabled = !su;
+  if (sv) { w.replaceChildren(document.createTextNode(sv.pill), ...(su ? [el("span", null, "chev")] : [])); w.classList.toggle("hi", sv.hi); }
+  if (su) {
+    $("swap-who").replaceChildren(...su.who.map((p) => procRow(p.name, p.shown)));
+    $("swap-top").replaceChildren(...(su.mine.length ? su.mine.map((p) => procRow(p.name, size(p.swap_kb))) : [el("div", "None of yours is in swap.", "proc none")]));
+  }
+  if (!su && memPop === "swap") setMemPop(null);  // its pill plain again: closed (aria-expanded back to false)
+  fitKey(); placePops();  // the key's width, then the open pop-over under its button
   $("mem-gate").style.left = startLimit() + "%";  // the start limit
   $("mem-det").replaceChildren(document.createTextNode(m.total_kb ? pair(m.total_kb - m.avail_kb, m.total_kb) : ""));
 }
@@ -411,9 +434,8 @@ function draw() {
   $("lists").replaceChildren(...parts);
   sweepRows("fav:", "active:");
 
-  // this user's biggest processes, in the memory card (its key opens them): names and sizes only
-  const proc = (name, kb) => kids(el("div", null, "proc"), el("span", name), el("span", size(kb), "mono"));
-  $("top").replaceChildren(...s.top.mine.map((p) => proc(p.name, p.mem_kb)));
+  // this user's biggest in RAM, in the memory card (its key opens them): names and sizes only
+  $("top").replaceChildren(...s.top.mine.map((p) => procRow(p.name, size(p.mem_kb))));
 
   if (sheetOf) renderSheet();
 }
@@ -674,6 +696,7 @@ document.addEventListener("click", memPopClick);
 document.addEventListener("keydown", memPopKey);
 $("mem-about").addEventListener("click", () => toggleMemPop("note"));
 $("mem-key").addEventListener("click", () => toggleMemPop("top"));
+$("swap").addEventListener("click", () => toggleMemPop("swap"));
 $("nup").addEventListener("click", () => {
   const open = $("stale").hidden;
   $("stale").hidden = !open;

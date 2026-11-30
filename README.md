@@ -332,9 +332,10 @@ user can open, meant to sit behind `tailscale serve`; it installs as an app (hom
 launcher). The main page is a list (needs attention, on, off, running claudes not favorited,
 past conversations, memory used, by you, other users and the system: memory numbers that may not
 be exact, as the card's i says, since other users' shared memory cannot be read and counts as
-the system's; a running claude with a made-up name goes by its chat title, as the Claude apps
-list it; a session's memory is the PSS of its pane's processes, shared
-pages split, so the figures add up); a tap opens a session's sheet with On/Off, remote control
+the system's; its key opens your biggest in RAM, and the swap pill, once 1 MB or more is in
+swap, swap by whom the same way and your biggest in swap; a running claude with a made-up name
+goes by its chat title, as the Claude apps list it; a session's memory is the PSS of its pane's
+processes, shared pages split, so the figures add up); a tap opens a session's sheet with On/Off, remote control
 (live; while it is not on, only the setting for its next start, a lime ring when on, as
 `asctl rc ID on|off --next-start`), resurrect (also while off; on the list a heartbeat tag, the
 same icon as by the sheet's Resurrect, amber while off, as a reboot brings back only favorites
