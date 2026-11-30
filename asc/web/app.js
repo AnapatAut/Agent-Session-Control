@@ -124,8 +124,9 @@ const MARK = {
 
 // What a favorite's state means on the page: which list, the dot, a label, why (on the row and
 // in the sheet), a hint (the row only: the sheet says it in Status) and sheetWhy (the sheet only).
-// an off favorite with resurrect on: its tag's title, and its sheet's line begins with it
+// an off favorite with resurrect on: its tag's title and label end with it, and its sheet's line begins with it
 const RES_OFF = "Off now: a reboot brings back only favorites that were on";
+const RES_ON = "Resurrect on: a reboot brings it back";  // the tag's title otherwise
 function look(e) {
   const st = e.state || "";
   const code = (st.match(/\((\d+)\)/) || [])[1];
@@ -236,7 +237,13 @@ function favRow(e) {
   if (isOn(e) && e.mem_kb) meta.push(tag(size(e.mem_kb)));
   const rs = rcState(e);
   if (rs) { const t = tag("rc", "rc " + rs); t.title = RC_SAYS[rs]; meta.push(t); }
-  if (e.resurrect) { const t = tag("↻ resurrect", l.resOff ? "wait" : ""); if (l.resOff) t.title = RES_OFF; meta.push(t); }
+  if (e.resurrect) {  // only its heartbeat (the sheet's Resurrect shows the same): its title and label say it
+    const t = kids(tag("", "res " + (l.resOff ? "wait" : "")), pulseIcon()), says = l.resOff ? "Resurrect on. " + RES_OFF : RES_ON;
+    t.title = says;
+    t.setAttribute("role", "img");
+    t.setAttribute("aria-label", says);
+    meta.push(t);
+  }
   const m = MODE_TAG[isOn(e) ? e.mode_used : e.mode_next];  // auto has no tag
   if (m) meta.push(tag(m));
   return rowEl("fav:" + e.id4, () => openSheet("fav", e.id4), l.dot, e.name, e.id4, tilde(e.cwd), meta, "", l.why || l.hint,
@@ -686,8 +693,9 @@ function sw(checked, label, onClick, off) {
   b.addEventListener("click", async () => { b.disabled = true; await onClick(); b.disabled = false; });
   return b;
 }
-function opt(title, desc, control) {
-  return kids(el("div", null, "opt"), kids(el("div"), el("div", title, "t"), desc ? el("div", desc, "d") : null), control);
+function opt(title, desc, control, icon) {  // an icon before the title: the one its tag on a row shows
+  const t = icon ? kids(el("div", null, "t ico"), icon, el("span", title)) : el("div", title, "t");
+  return kids(el("div", null, "opt"), kids(el("div"), t, desc ? el("div", desc, "d") : null), control);
 }
 function btn(text, cls, onClick, off) {
   const b = el("button", text, "btn " + (cls || ""));
@@ -705,6 +713,15 @@ function powerIcon() {
     p.setAttribute("d", d);
     s.append(p);
   }
+  return s;
+}
+// a heartbeat: resurrect (a reboot brings it back to life); a favorite's tag on its row and its sheet's Resurrect
+function pulseIcon() {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("aria-hidden", "true");
+  p.setAttribute("d", "M1 12h5l3-9 6 18 3-9h5");
+  s.append(p);
   return s;
 }
 function kv(pairs) {
@@ -887,7 +904,7 @@ function favSheet(e) {
   const perm = cur + (e.mode_used && cur !== next ? " · next start " + next : "");
   out.push(kids(el("div", null, "opts"),
     opt("Resurrect", "Bring it back after a reboot, if it was on (always with remote control)",
-      sw(e.resurrect, "Resurrect", () => act({ action: "resurrect", on: !e.resurrect, ...ref }), wait))));  // a setting: off too
+      sw(e.resurrect, "Resurrect", () => act({ action: "resurrect", on: !e.resurrect, ...ref }), wait), pulseIcon())));  // a setting: off too
 
   out.push(el("span", "SESSION", "lab"), kv([
     ["Status", MARK[e.mark] ? l.label : on ? statusText(e) : l.label.replace(/^off since.*/, "Off")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],

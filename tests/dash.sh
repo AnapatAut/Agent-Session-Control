@@ -444,6 +444,19 @@ seen -F '.lim .tks::before { content: ""; position: absolute; left: -11px; right
 	&& seen -F '.lim input:focus-visible { outline: none; }' "$CSS" && seen -F '.lim input:focus-visible::-webkit-slider-thumb { box-shadow: 0 1px 3px rgba(0,0,0,.3), 0 0 0 2px #fff, 0 0 0 4px var(--blue); }' "$CSS" \
 	&& ok "the start limit's slider: its own track under the ticks, the input's clear, the ticks inset by half the thumb (at each stop's centre); the keyboard's ring on the thumb" \
 	|| bad "the start limit's slider: its own track under the ticks, the input's clear, the ticks inset by half the thumb (at each stop's centre); the keyboard's ring on the thumb" "app.css: $(grep -F '.lim ' "$CSS")"
+# A sheet's ✕ sits in the top right corner of its padding: the name and the folder line under it
+# keep its width and a gap clear (a long folder ran into it).
+xw=$(sed -n 's/^\.sheet \.x {.* right: 22px; width: \([0-9]*\)px;.*/\1/p' "$CSS")
+h2=$(sed -n 's/^\.sheet h2 {.* padding-right: \([0-9]*\)px;.*/\1/p' "$CSS"); s2=$(sed -n 's/^\.sheet \.s2 {.* padding-right: \([0-9]*\)px;.*/\1/p' "$CSS")
+seen -F '.sheet { position: relative;' "$CSS" && seen -F 'padding: 22px 22px max(22px, env(safe-area-inset-bottom));' "$CSS" \
+	&& [ -n "$xw" ] && [ "${h2:-0}" -ge $((xw + 8)) ] && [ "${s2:-0}" -ge $((xw + 8)) ] \
+	&& ok "a sheet's name and its folder line keep clear of the ✕ (its width and a gap)" \
+	|| bad "a sheet's name and its folder line keep clear of the ✕ (its width and a gap)" "app.css: $(grep -E '^\.sheet( \.x| h2| \.s2)? ' "$CSS")"
+seen -F '.tag.res svg { display: block; width: 14px; height: 14px; }' "$CSS" \
+	&& seen -F '.tag.res svg, .opt .t.ico svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }' "$CSS" \
+	&& seen -F '.opt .t.ico { display: flex; align-items: center; gap: 6px; } .opt .t.ico svg { flex: none; width: 16px; height: 16px; }' "$CSS" \
+	&& ok "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" \
+	|| bad "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" "app.css: $(grep -E '\.(tag\.res|t\.ico)' "$CSS")"
 }
 
 # The config with the name $1, a JSON value as written (dash_conf's modes).

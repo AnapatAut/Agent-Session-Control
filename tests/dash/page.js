@@ -69,19 +69,37 @@ check("waiting for something named: that", `look(Object.assign({}, F("0001"), { 
 check("resurrect on but off: no line on its row (it keeps its height); its sheet says a reboot brings back only favorites that were on", `(() => { const l = look(F("0002"));
   return l.group === "off" && l.why === "" && l.resOff === true
     && l.sheetWhy === "Off now: a reboot brings back only favorites that were on, so not this one until it is turned on." || JSON.stringify(l); })()`);
-check("resurrect on but off: its row's resurrect tag amber, with why in its title; on, or resurrect off: as before", `(() => {
+check("resurrect on: its row's tag only a heartbeat (no text), its title and label say it; off: amber, why in both; resurrect off: no tag", `(() => {
   const d = document, mk = (tag) => ({ tag, textContent: "", className: "", title: "", kids: [], dataset: {}, attrs: {},
     append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, addEventListener() {} });
-  document = { createElement: mk };
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
   const ids = ["0002", "0003r", "0006"];
   try {
     const all = (x) => [x, ...(x.kids || []).flatMap(all)];
-    const tagOf = (e) => all(favRow(e)).filter((x) => x.textContent === "↻ resurrect").map((x) => [x.className, x.title]);
+    const tagOf = (e) => all(favRow(e)).filter((x) => String(x.className || "").split(" ").includes("res"))
+      .map((x) => [x.className, x.textContent, x.title, x.attrs.role, x.attrs["aria-label"],
+                   x.kids.map((k) => [k.tag, k.attrs.viewBox, k.attrs["aria-hidden"], k.kids.map((q) => q.tag + " " + q.attrs.d)])]);
     const off = tagOf(F("0002")), on = tagOf(Object.assign({}, F("0003"), { id4: "0003r", resurrect: true })), none = tagOf(F("0006"));
-    const why = all(favRow(F("0002"))).filter((x) => x.className.split(" ").includes("why"));
-    return JSON.stringify([off, on, none, why.length]) === JSON.stringify([[["tag wait", "Off now: a reboot brings back only favorites that were on"]], [["tag ", ""]], [], 0])
+    const why = all(favRow(F("0002"))).filter((x) => String(x.className || "").split(" ").includes("why"));
+    const icon = [["svg", "0 0 24 24", "true", ["path M1 12h5l3-9 6 18 3-9h5"]]], OFF = "Resurrect on. Off now: a reboot brings back only favorites that were on";
+    return JSON.stringify([off, on, none, why.length]) === JSON.stringify([[["tag res wait", "", OFF, "img", OFF, icon]],
+        [["tag res ", "", "Resurrect on: a reboot brings it back", "img", "Resurrect on: a reboot brings it back", icon]], [], 0])
       || JSON.stringify([off, on, none, why.map((x) => x.textContent)]);
   } finally { document = d; for (const i of ids) { rows.delete("fav:" + i); used.delete("fav:" + i); } }
+})()`);
+check("a favorite's sheet: the same heartbeat before Resurrect's title (where the row's tag is explained); no other title has an icon", `(() => {
+  const d = document, all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {} });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  try {
+    const e = { id4: "0013", name: "h", tmux: "h-0013", cwd: "${HOME}/h", state: "on", resurrect: false, rc: false };
+    const xs = favSheet(e).flatMap(all), cls = (y) => String(y.className || "").split(" ");
+    const titles = xs.filter((y) => cls(y).includes("t")).map((y) => [y.className, y.textContent,
+      (y.kids || []).map((k) => [k.tag, k.textContent || "", k.attrs.viewBox || "", k.attrs["aria-hidden"] || "", (k.kids || []).map((q) => q.attrs.d)])]);
+    const want = [["t ico", "", [["svg", "", "0 0 24 24", "true", ["M1 12h5l3-9 6 18 3-9h5"]], ["span", "Resurrect", "", "", []]]]];
+    return JSON.stringify(titles) === JSON.stringify(want) || JSON.stringify(titles);
+  } finally { document = d; }
 })()`);
 check("resurrect on but off: its sheet shows why, as a warning under its buttons", `(() => {
   const d = document, all = (x) => [x, ...(x.kids || []).flatMap(all)];
