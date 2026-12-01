@@ -32,10 +32,16 @@ prefix (optional) is the path `tailscale serve --set-path` mounts this user's da
 Give each user's dashboard an origin of its own (its own serve port or host): paths of one
 host:port share one browser origin, so a page under another user's path could read this
 page's token and post actions with this login (the Origin header has no path).
-name (optional) is the app's name: the home screen's label, the tab's title, the page's heading,
-and what a reader such as serve-dash lists; 1 to 24 ASCII letters, digits, ".", "_" or "-", with
-single spaces between words. Without it: "Sessions" on the home screen, "Agent Session Control"
-elsewhere. A phone shows a new name once the app is added to it again.
+The app is named after the machine, the first label of host (as serve-dash names itself), so
+dashboards on several machines tell apart: "<machine> · Agent Session Control" in the tab, the
+app's window and what a reader such as serve-dash lists; on the home screen, which a phone cuts
+to about 11 characters, the machine first with thin spaces round the dot. show_user (optional,
+true or false) adds this account, for two users' dashboards on one machine: "<account>@<machine>
+· Agent Session Control", the home screen's label "<machine> · <account>". It is then in the
+manifest and the refusal page too, which are served without a login: any device on the tailnet
+that reaches the port reads the account. A phone shows a new name once the app is added to it
+again. The page always shows "<account>@<host>" under its heading (after login only). A "name"
+(asctl 1.7.0 and before) is no longer used: ignored, and said in the log and the page.
 The server exits after --idle seconds without an allowed request (systemd starts it again on
 the next), once no action is running; on SIGTERM it waits up to 100 s for running actions and the
 requests it took. The page token is kept in the socket's folder (0600), so a page left open
@@ -86,21 +92,53 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 # browsers cache icons by URL, and Android builds the installed app once per id, so a new icon
 # reaches a phone only through a new id (a reinstall). Bump it whenever an icon file changes.
 ICON_VER = "1"
-# The app's name: dash.json's name when it has one, else LABEL on the home screen and TITLE
-# elsewhere. The pattern keeps it plain text; it is escaped wherever it goes all the same.
-LABEL, TITLE = "Sessions", "Agent Session Control"
-NAME_RE = re.compile(r"[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*")
-NAME_MAX = 24
+# The app's name: the machine first, then TITLE (with show_user, the account too). The patterns
+# keep both parts plain text; the name is escaped wherever it goes all the same.
+TITLE = "Agent Session Control"
+MACHINE_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")  # one DNS label
+ACCOUNT_RE = re.compile(r"[a-z_][a-z0-9_.-]{0,31}")  # a login name as useradd takes it
+DOT, THIN_DOT = " \u00b7 ", "\u2009\u00b7\u2009"  # the home screen's: thin spaces, as a phone cuts its label
 
 
-def manifest(name):
-    """The web manifest, with the app's name (None: LABEL and TITLE). Its URLs are relative to
-    it, so the app works under a prefix too."""
+def machine(host):
+    """The machine's name in dash.json's host (its MagicDNS name, maybe with a port): its first
+    label, in lower case. "" for an IP address or a host that is not a DNS name."""
+    h = host.lower().partition(":")[0]  # an IPv6 address ("[fd7a:...") is no DNS label below
+    if re.fullmatch(r"[0-9.]+", h):  # an IPv4 address
+        return ""
+    first = h.split(".", 1)[0]
+    return first if MACHINE_RE.fullmatch(first) else ""
+
+
+def account():
+    """This user's login name, when it is a plain one (else "")."""
+    try:
+        name = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return ""
+    return name if ACCOUNT_RE.fullmatch(name) else ""
+
+
+def app_names(host, user=""):
+    """(the app's name, its home screen's label): "<machine> · TITLE", and the same with thin
+    spaces; with user, "<user>@<machine> · TITLE" and "<machine> · <user>". A part that is ""
+    (no machine in host, no plain account) is left out."""
+    m = machine(host)
+    who = "@".join(p for p in (user, m) if p)
+    parts = [p for p in (m, user) if p]
+    if len(parts) < 2:
+        parts.append(TITLE)
+    return (who + DOT + TITLE if who else TITLE), THIN_DOT.join(parts)
+
+
+def manifest(title, label):
+    """The web manifest, with the app's name and its home screen's label. Its URLs are relative
+    to it, so the app works under a prefix too."""
     return json.dumps({
         # name: a zero-width space, as Android prints it under the icon on its launch screen, which
         # cannot be turned off; short_name labels the launcher. x_title: the full name, for readers
         # that list serve ports and are refused the page (serve-dash reads it first); browsers ignore it.
-        "name": "\u200b", "short_name": name or LABEL, "x_title": name or TITLE,
+        "name": "\u200b", "short_name": label, "x_title": title,
         "id": f"asctl?v={ICON_VER}", "start_url": f"./?v={ICON_VER}", "scope": "./", "display": "standalone",
         "background_color": "#ffffff", "theme_color": "#ffffff",
         "icons": [{"src": f"icon-{n}.png?v={ICON_VER}", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)]
@@ -113,26 +151,28 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => { e.respondWith(fetch(e.request)); });
 """
 # Served before the login check, by exact path only: the install checks fetch these outside the
-# page, and a 403 there turns the install into a plain bookmark. Nothing in them is private.
+# page, and a 403 there turns the install into a plain bookmark. Nothing in them is private
+# (the manifest's name has the machine, which the address already says; the account only with
+# show_user, which its owner turns on).
 PUBLIC = {"/manifest.json": "application/manifest+json", "/sw.js": "application/javascript",
           "/favicon.svg": "image/svg+xml", **{"/" + n: "image/png" for n in icons.ICONS}}
 # The page's refusal: its title and tab icon only, as every page has them (a reader such as
 # serve-dash, which fetches pages from this machine and so is always refused, shows them).
 # Nothing else: no token, no data, not why it was refused.
-def refused_page(name):
+def refused_page(title):
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{html.escape(name or TITLE)}</title>'
+            f'<title>{html.escape(title)}</title>'
             f'<link rel="icon" type="image/svg+xml" href="favicon.svg?v={ICON_VER}">'
             f'<link rel="icon" type="image/png" sizes="512x512" href="favicon-512.png?v={ICON_VER}">'
             f'</head><body><p>Not allowed.</p></body></html>')
 
 
-def page(text, token, name):
+def page(text, token, title, label):
     """index.html filled in: the page token, the icon version, the server's version, the app's
-    name (escaped)."""
+    name and its home screen's label (escaped)."""
     return (text.replace("@TOKEN@", token).replace("@V@", ICON_VER).replace("@VERSION@", html.escape(VERSION))
-            .replace("@LABEL@", html.escape(name or LABEL)).replace("@TITLE@", html.escape(name or TITLE)))
+            .replace("@LABEL@", html.escape(label)).replace("@TITLE@", html.escape(title)))
 
 
 def config_path():
@@ -167,11 +207,11 @@ def load_config():
     prefix = c.get("prefix") or ""
     if prefix and (not isinstance(prefix, str) or not prefix.startswith("/") or prefix.endswith("/")):
         raise RegistryError(f"{p}: prefix must start with / and not end with one (e.g. \"/user\")")
-    name = c.get("name")
-    if "name" in c and not (isinstance(name, str) and len(name) <= NAME_MAX and NAME_RE.fullmatch(name)):
-        raise RegistryError(f"{p}: name must be 1 to {NAME_MAX} ASCII letters, digits, \".\", \"_\" or \"-\", "
-                            "with single spaces between words (e.g. \"asctl home\")")
-    return {"login": c["login"], "host": c["host"], "prefix": prefix, "name": name}
+    show_user = c.get("show_user", False)
+    if not isinstance(show_user, bool):
+        raise RegistryError(f"{p}: show_user must be true or false")
+    # "name" (1.7.0 and before) is ignored, never refused: an install that had one keeps working
+    return {"login": c["login"], "host": c["host"], "prefix": prefix, "show_user": show_user, "old_name": "name" in c}
 
 
 def default_socket():
@@ -680,14 +720,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(301, "", "text/plain", [("Location", self.server.cfg["prefix"] + "/")])
         if path == "/":
             with open(os.path.join(WEB, "index.html"), encoding="utf-8") as f:
-                text = page(f.read(), self.server.token, self.server.cfg["name"])
+                text = page(f.read(), self.server.token, self.server.title, self.server.label)
             return self._send(200, text, "text/html")
         if path in STATIC:
             with open(os.path.join(WEB, path[1:]), "rb") as f:
                 return self._send(200, f.read(), STATIC[path])
         if path == "/api/state":
             state, _ = snapshot()
-            return self._send(200, dict(state, login=self.server.cfg["login"], home=os.path.expanduser("~")))
+            # account: under the heading (this page only); old_name: a "name" in dash.json, ignored
+            return self._send(200, dict(state, login=self.server.cfg["login"], home=os.path.expanduser("~"),
+                                        account=self.server.account, old_name=self.server.cfg["old_name"]))
         if path == "/api/events":
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("id", [None])[0]
             if q is not None and not registry.ID4_RE.fullmatch(q):
@@ -747,7 +789,9 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
     def __init__(self, cfg, token, sock=None, path=None):
         self.cfg, self.token, self.last = cfg, token, time.monotonic()
-        self.manifest, self.refused = manifest(cfg["name"]), refused_page(cfg["name"])
+        self.account = account()
+        self.title, self.label = app_names(cfg["host"], self.account if cfg["show_user"] else "")
+        self.manifest, self.refused = manifest(self.title, self.label), refused_page(self.title)
         self.actions, self.running, self.taken = threading.Condition(), 0, 0
         socketserver.TCPServer.__init__(self, path, Handler, bind_and_activate=sock is None)
         if sock is not None:
@@ -854,6 +898,9 @@ def load_token(d):
 
 def serve(sock_path=None, idle=600):
     cfg = load_config()
+    if cfg["old_name"]:
+        print("asctl dash: dash.json's \"name\" is no longer used (the app is named after the machine; "
+              "\"show_user\": true adds your account): remove it", file=sys.stderr, flush=True)
     sock = systemd_socket()
     sock_path = sock_path or (sock.getsockname() if sock else default_socket())
     d = os.path.dirname(sock_path)

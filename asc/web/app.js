@@ -382,7 +382,7 @@ function draw() {
   const s = S;
   $("me").textContent = s.login.split("@")[0];  // the name only; the whole login on hover
   $("me").title = s.login;
-  $("host").textContent = location.hostname;
+  $("host").textContent = hostLine(s, location.hostname);
   $("upd").textContent = "Updated " + stamp(new Date(s.time * 1000));
   drawMem(s);
 
@@ -758,9 +758,18 @@ function kv(pairs) {
   return d;
 }
 
-// No setup, linger off, a watcher that stopped: each a note ([text, class]) only while it is so.
+// Under the heading: whose sessions, on which machine ("<account>@<host>"); the host
+// alone from a server that does not send its account (1.7.0 and before), or a blank one.
+function hostLine(s, host) {
+  return (typeof s.account === "string" && s.account ? s.account + "@" : "") + host;
+}
+
+// No setup, linger off, a watcher that stopped, dash.json's old "name": each a note ([text, class])
+// only while it is so.
 function setupNotes(s) {
   const n = [];
+  if (s.old_name === true)
+    n.push(["dash.json's \"name\" is no longer used: the app is named after the machine (\"show_user\": true adds your account). Remove it.", "notice"]);
   if (s.setup === false) n.push(["Not set up: favorites won't come back after a reboot. Run asctl setup.", "notice"]);
   else if (s.setup && !s.watch_at) n.push(["The watcher has not run yet: ended claudes go unnoticed. Check asctl-watch.timer.", "notice"]);
   else if (s.setup && s.time - s.watch_at > WATCH_LATE_S)

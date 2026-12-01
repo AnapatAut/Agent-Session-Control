@@ -265,7 +265,7 @@ start_dash && [ "$(code http://x/app.css)" = 200 ] && ok "dash listens on its so
 [ "$(code http://x/api/state)" = 200 ] && ok "the right login and host: 200" || bad "the right login and host: 200" "the right login and host: $(code http://x/api/state)"
 [ "$(curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SOCK" -H "Host: $HOST" http://x/api/state)" = 403 ] && ok "no login header: 403" || bad "no login header: 403" "no login header let in"
 r=$(curl -s -D - --unix-socket "$SOCK" -H "Host: $HOST" http://x/)
-seen '^HTTP/1.[01] 403' <<<"$r" && seen -i '^content-type: text/html' <<<"$r" && seen '<title>Agent Session Control</title>' <<<"$r" \
+seen '^HTTP/1.[01] 403' <<<"$r" && seen -i '^content-type: text/html' <<<"$r" && seen -F '<title>machine · Agent Session Control</title>' <<<"$r" \
 	&& seen 'href="favicon.svg?v=' <<<"$r" && ! seen -i 'asctl-token\|@TOKEN@\|<script' <<<"$r" \
 	&& ok "the page refused: 403 with its title and tab icon only (no token, no script)" || bad "the page refused: 403 with its title and tab icon only (no token, no script)" "refused page: $r"
 curl -s --unix-socket "$SOCK" -H "Host: $HOST" http://x/api/state | seen -x '{"error": "forbidden"}' && ok "the API refused: plain JSON 403" || bad "the API refused: plain JSON 403" "refused API body changed"
@@ -312,7 +312,7 @@ case_pwa() {
 echo "== the installable app (PWA)"
 dash_up; page_get
 m=$(anon "http://x$PREFIX/manifest.json?v=1")
-jq -e '.display == "standalone" and .short_name == "Sessions" and .x_title == "Agent Session Control" and (.start_url | startswith("./?v="))
+jq -e '.display == "standalone" and (.short_name | startswith("machine")) and .x_title == "machine · Agent Session Control" and (.start_url | startswith("./?v="))
 	and .scope == "./" and (.id | test("v=")) and (.icons | length == 4)' <<<"$m" >/dev/null \
 	&& ok "the manifest, without a login: standalone, relative URLs, versioned id" || bad "the manifest, without a login: standalone, relative URLs, versioned id" "manifest: $m"
 anon -D - -o /dev/null "http://x/manifest.json" | seen -i '^content-type: application/manifest+json' && ok "the manifest's type" || bad "the manifest's type" "manifest type wrong"
@@ -367,10 +367,12 @@ seen -E 'transition: transform' "$REPO/asc/web/app.css" && ! seen -E 'transition
 seen -F 'rel="preload" href="splash.js"' "$T/page" && seen -F 'rel="preload" href="splash-512.png?v=' "$T/page" \
 	&& ok "the splash script and image are preloaded" || bad "the splash script and image are preloaded" "splash not preloaded"
 seen -F 'serviceWorker.register("sw.js")' "$REPO/asc/web/app.js" && ok "the page registers the worker (relative, works under a prefix)" || bad "the page registers the worker (relative, works under a prefix)" "no worker registration"
-seen -F '<title>Agent Session Control</title>' "$T/page" && seen -F '<h1>Agent Session Control</h1>' "$T/page" \
-	&& seen -F '<meta name="apple-mobile-web-app-title" content="Sessions">' "$T/page" && ! seen -F '@TITLE@' "$T/page" && ! seen -F '@LABEL@' "$T/page" \
-	&& ok "no name in the config: the tab's title and heading Agent Session Control, the home screen's label Sessions" \
-	|| bad "no name in the config: the tab's title and heading Agent Session Control, the home screen's label Sessions" "page: $(grep -E '<title>|<h1>|apple-mobile-web-app-title' "$T/page")"
+seen -F '<h1>Agent Session Control</h1>' "$T/page" && ! seen -F '@TITLE@' "$T/page" && ! seen -F '@LABEL@' "$T/page" \
+	&& ok "the page: the heading the app's own, the name and label filled in (the names: case name)" \
+	|| bad "the page: the heading the app's own, the name and label filled in (the names: case name)" "page: $(grep -E '<title>|<h1>|apple-mobile-web-app-title' "$T/page")"
+seen -F '$("host").textContent = hostLine(s, location.hostname);' "$REPO/asc/web/app.js" \
+	&& ok "the line under the heading drawn by hostLine (the account @ the host: page.js)" \
+	|| bad "the line under the heading drawn by hostLine (the account @ the host: page.js)" "app.js: $(grep -F '$("host")' "$REPO/asc/web/app.js")"
 CSS="$REPO/asc/web/app.css"
 seen -F '.mem { display: grid; grid-template-columns: minmax(7em, max-content) minmax(0, 1fr);' "$CSS" \
 	&& seen -F 'grid-template-areas: "lab lab" "big bar" "foot foot";' "$CSS" \
@@ -481,40 +483,91 @@ seen -F 'border: 0; font: inherit; font-size: 11px; font-weight: 700;' <<<"$SW" 
 	|| bad "the swap pill: a button looking as the pill did (plain: no greying), wrapping on a narrow card, its arrow and a ring while open, a finger's tap target; a line between by whom and your biggest" "app.css: $(grep -F '.mem .swap' "$CSS")"
 }
 
-# The config with the name $1, a JSON value as written (dash_conf's modes).
-name_conf() { printf '{"login": "%s", "host": "%s", "name": %s}\n' "$LOGIN" "$HOST" "$1" > "$CONF"; }
+# The config with show_user $1, a JSON value as written (dash_conf's modes), and $2 after it (more
+# members, e.g. an old "name").
+user_conf() { printf '{"login": "%s", "host": "%s", "show_user": %s%s}\n' "$LOGIN" "$HOST" "$1" "${2-}" > "$CONF"; }
+# The names a client sees, as "<manifest short_name>|<x_title>|<title>|<h1>|<iOS title>|<403 title>"
+# (the page as page_get left it in $T/page, the 403 page from a request with no login).
+names_seen() {
+	local m r
+	m=$(anon "http://x/manifest.json")
+	r=$(curl -s --unix-socket "$SOCK" -H "Host: $HOST" http://x/)
+	printf '%s|%s|%s|%s|%s|%s\n' "$(jq -r .short_name <<<"$m")" "$(jq -r .x_title <<<"$m")" \
+		"$(sed -n 's/.*<title>\(.*\)<\/title>.*/\1/p' "$T/page")" "$(sed -n 's/.*<h1>\(.*\)<\/h1>.*/\1/p' "$T/page")" \
+		"$(sed -n 's/.*<meta name="apple-mobile-web-app-title" content="\([^"]*\)">.*/\1/p' "$T/page")" \
+		"$(sed -n 's/.*<title>\(.*\)<\/title>.*/\1/p' <<<"$r")"
+}
 
 case_name() {
-echo "== the app's name (dash.json)"
+echo "== the app's name (the machine first; show_user)"
 fresh; dash_conf; tmux_up
+ME=$(id -un) TH=$' '
+APP="Agent Session Control"
 why=
-for v in '""' '" lead"' '"trail "' '"two  spaces"' '"x<b>"' '"tab\tx"' '"ok\u00e9"' '123' 'null' '["x"]'; do
-	name_conf "$v"
-	refuses && seen 'name must be 1 to 24 ASCII letters' "$T/err" || why="$why $v: $(tail -1 "$T/err")"
-	# a mutant run stops at a check: the first name taken already fails it (else all are told)
+for v in '"true"' '1' 'null' '[true]' '"yes"'; do
+	user_conf "$v"
+	refuses && seen 'show_user must be true or false' "$T/err" || why="$why $v: $(tail -1 "$T/err")"
+	# a mutant run stops at a check: the first value taken already fails it (else all are told)
 	[ -z "$why" ] || [ -z "${TEST_STOP_AT-}" ] || break
 done
-[ -z "$why" ] && ok "a bad name stops the dashboard, saying why: empty, a space at an end, two spaces, another character, not text" \
-	|| bad "a bad name stops the dashboard, saying why: empty, a space at an end, two spaces, another character, not text" "taken or another error:$why"
-name_conf '"abcdefghijklmnopqrstuvwxy"'
-refuses && seen 'name must be' "$T/err" && ok "a name of 25 characters: refused" || bad "a name of 25 characters: refused" "25 characters taken: $(cat "$T/err")"
-name_conf '"Ab-c_d.e 1 abcdefghijklm"'
-start_dash && ok "a name of 24 characters, with each kind of character: taken" || bad "a name of 24 characters, with each kind of character: taken" "refused: $(cat "$T/dash.err")"
+[ -z "$why" ] && ok "show_user not true or false stops the dashboard, saying why" \
+	|| bad "show_user not true or false stops the dashboard, saying why" "taken or another error:$why"
+dash_conf
+start_dash || stop "a dashboard without show_user for the case"
+page_get; got=$(names_seen)
+[ "$got" = "machine$TH·${TH}$APP|machine · $APP|machine · $APP|$APP|machine$TH·${TH}$APP|machine · $APP" ] \
+	&& ok "the name: the machine first (the tab, x_title, the 403 page), the heading the app's, the home screen's label with thin spaces" \
+	|| bad "the name: the machine first (the tab, x_title, the 403 page), the heading the app's, the home screen's label with thin spaces" "seen: $got"
+s=$(state)
+jq -e --arg me "$ME" '.account == $me and .old_name == false' <<<"$s" >/dev/null \
+	&& ok "state: the account (for the line under the heading), no old name" || bad "state: the account (for the line under the heading), no old name" "state: $(jq -c '{account, old_name}' <<<"$s")"
 stop_dash
-name_conf '"Test Name 1"'
-start_dash || stop "a dashboard with a name for the case"
-page_get
-m=$(anon "http://x/manifest.json")
-r=$(curl -s --unix-socket "$SOCK" -H "Host: $HOST" http://x/)
-jq -e '.short_name == "Test Name 1" and .x_title == "Test Name 1" and .name == "\u200b"' <<<"$m" >/dev/null \
-	&& seen -F '<title>Test Name 1</title>' "$T/page" && seen -F '<h1>Test Name 1</h1>' "$T/page" \
-	&& seen -F '<meta name="apple-mobile-web-app-title" content="Test Name 1">' "$T/page" && seen -F '<title>Test Name 1</title>' <<<"$r" \
-	&& ok "the name: the home screen's label, x_title, the tab's title, the heading and the 403 page's title" \
-	|| bad "the name: the home screen's label, x_title, the tab's title, the heading and the 403 page's title" "manifest: $m; page: $(grep -E '<title>|<h1>|apple-mobile-web-app-title' "$T/page"); 403: $r"
-# Escaped all the same (the pattern alone keeps < & " out): given straight to the page's filling.
+user_conf true
+start_dash || stop "a dashboard with show_user for the case"
+page_get; got=$(names_seen)
+[ "$got" = "machine$TH·$TH$ME|$ME@machine · $APP|$ME@machine · $APP|$APP|machine$TH·$TH$ME|$ME@machine · $APP" ] \
+	&& ok "show_user: the account@machine in the name, the home screen's label the machine then the account" \
+	|| bad "show_user: the account@machine in the name, the home screen's label the machine then the account" "seen: $got"
+stop_dash
+user_conf false ', "name": "Old Name"'
+start_dash || stop "a dashboard with an old name for the case"
+page_get; got=$(names_seen) s=$(state)
+[ "$got" = "machine$TH·${TH}$APP|machine · $APP|machine · $APP|$APP|machine$TH·${TH}$APP|machine · $APP" ] \
+	&& jq -e '.old_name == true' <<<"$s" >/dev/null && seen -F "dash.json's \"name\" is no longer used" "$T/dash.err" \
+	&& ok "an old name: taken without refusing, ignored (show_user false: the machine only), said in the log and the state" \
+	|| bad "an old name: taken without refusing, ignored (show_user false: the machine only), said in the log and the state" "seen: $got; old_name: $(jq .old_name <<<"$s"); log: $(cat "$T/dash.err")"
+stop_dash
+user_conf false ', "name": 123'
+start_dash && ok "an old name that 1.7.0 would refuse: taken all the same" || bad "an old name that 1.7.0 would refuse: taken all the same" "refused: $(cat "$T/dash.err")"
+stop_dash
+# The parts: the machine from host, the account, the names put together, all escaped.
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import dash
+m = dash.machine
+for h, w in [("box-1.example.net", "box-1"), ("box-1.example.net:8585", "box-1"), ("BOX.example.net", "box"),
+             ("localhost", "localhost"), ("localhost:8585", "localhost"), ("192.0.2.1", ""), ("192.0.2.1:8585", ""), ("[fd7a:115c::1]:443", ""),
+             ("-box.example.net", ""), ("box-.example.net", ""), ("a_b.example.net", ""), ("x" * 64 + ".net", ""),
+             ("x" * 63 + ".net", "x" * 63), (".example.net", ""), ("boé.net", "")]:
+    assert m(h) == w, (h, m(h), w)
+A, D, T = "Agent Session Control", " · ", " · "
+for args, w in [(("box.example.net",), ("box" + D + A, "box" + T + A)), (("box.example.net", "demo"), ("demo" + "@box" + D + A, "box" + T + "demo")),
+                (("192.0.2.1",), (A, A)), (("192.0.2.1", "demo"), ("demo" + D + A, "demo" + T + A))]:
+    assert dash.app_names(*args) == w, (args, dash.app_names(*args), w)
+for n, w in [("demo", True), ("_x1.y-z", True), ("x" * 32, True), ("x" * 33, False), ("Demo", False), ("1demo", False),
+             ("de mo", False), ("", False), ("démo", False)]:
+    assert bool(dash.ACCOUNT_RE.fullmatch(n)) == w, n
+import pwd
+pwd.getpwuid = lambda uid: (_ for _ in ()).throw(KeyError(uid))
+assert dash.account() == ""
+pwd.getpwuid = lambda uid: type("P", (), {"pw_name": "Bad Name"})()
+assert dash.account() == ""
+pwd.getpwuid = lambda uid: type("P", (), {"pw_name": "demo"})()
+assert dash.account() == "demo"' "$REPO" 2>"$T/err" \
+	&& ok "the machine: a DNS name's first label (no IP address, no bad label); the account: a plain login name; the names put together" \
+	|| bad "the machine: a DNS name's first label (no IP address, no bad label); the account: a plain login name; the names put together" "$(tail -3 "$T/err")"
+# Escaped all the same (the patterns alone keep < & " out): given straight to the page's filling.
 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import dash
 n = "<b>&\"'"'"'"
-assert dash.page("@TITLE@|@LABEL@", "t", n) == "&lt;b&gt;&amp;&quot;&#x27;|&lt;b&gt;&amp;&quot;&#x27;"
+assert dash.page("@TITLE@|@LABEL@", "t", n, n + "x") == "&lt;b&gt;&amp;&quot;&#x27;|&lt;b&gt;&amp;&quot;&#x27;x"
 assert "<title>&lt;b&gt;&amp;&quot;&#x27;</title>" in dash.refused_page(n)' "$REPO" 2>"$T/err" \
 	&& ok "the name is escaped in the page and the 403 page" || bad "the name is escaped in the page and the 403 page" "$(tail -3 "$T/err")"
 }

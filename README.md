@@ -112,11 +112,17 @@ and writable only by you; read when the dashboard starts, so after a change run
 {"login": "<your Tailscale login>", "host": "<MagicDNS name>:<port>"}
 ```
 
-`"name"` (optional) names the app: the home screen's label, the tab's title, the page's
-heading. It is 1 to 24 ASCII letters, digits, `.`, `_` or `-`, with single spaces between words,
-such as `"asctl home"`. Without it, the label is "Sessions" and the title "Agent Session
-Control". A phone shows a new name once the app is added to it again. `"prefix"` (optional) is
-the path `tailscale serve --set-path` mounts it on, such as `"/user"`.
+The app is named after the machine, the first part of `"host"`, so dashboards on several
+machines tell apart: `box-1 · Agent Session Control` in the tab and the app's window. On a
+phone's home screen, which cuts a label to about 11 characters, the machine comes first with
+thin spaces round the dot. Under the page's heading: `<account>@<host>`. `"show_user": true`
+(optional) adds your account, for two users' dashboards on one machine: `you@box-1 · Agent
+Session Control`, on the home screen `box-1 · you`. Your account is then readable without a
+login, by any device on the tailnet that reaches the port: the app's manifest and the refusal
+page are served before the login check (phone installs need them). A phone shows a new name once
+the app is added to it again. A `"name"` (1.7.0 and before) is no longer used: it is ignored,
+and the log and the page say so. `"prefix"` (optional) is the path `tailscale serve --set-path`
+mounts it on, such as `"/user"`.
 
 and an admin's `tailscale serve` (HTTPS certificates on for the tailnet), one port per user (each
 user's dashboard needs an origin of its own; see `asc/dash.py`), on a port `tailscale serve

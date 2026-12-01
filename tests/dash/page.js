@@ -57,6 +57,18 @@ check("linger off, set up: a note to run asctl setup again, beside a watcher's; 
     && t({ linger: false, watch_at: null }).length === 2 && t({ linger: false, watch_at: null })[1] === lg
     && JSON.stringify(t({ setup: false, linger: false })) === JSON.stringify(["Not set up: favorites won't come back after a reboot. Run asctl setup. / notice"]);
 })()`);
+check("dash.json's old name: a note to remove it, first among the notes; none without one, or for anything but true", `(() => {
+  const t = (o) => setupNotes(Object.assign({ setup: true, watch_at: T, time: T }, o)).map((x) => x[0] + " / " + x[1]);
+  const nm = "dash.json's \\"name\\" is no longer used: the app is named after the machine (\\"show_user\\": true adds your account). Remove it. / notice";
+  return JSON.stringify(t({ old_name: true })) === JSON.stringify([nm]) && t({ old_name: true, linger: false })[0] === nm
+    && t({ old_name: true, linger: false }).length === 2
+    && [false, undefined, null, "true", 1].every((v) => t({ old_name: v }).length === 0);
+})()`);
+check("under the heading: the account @ the host; the host alone from an older server (no account), a blank one or one not text", `(() => {
+  const h = "box.example.net";
+  return hostLine({ account: "demo" }, h) === ["demo", h].join("@") && hostLine({}, h) === h
+    && hostLine({ account: "" }, h) === h && hostLine({ account: ["x"] }, h) === h && hostLine({ account: null }, h) === h;
+})()`);
 check("1 day ago, 3 days ago", `ago(Date.now() / 1000 - 86400) === "1 day ago" && ago(Date.now() / 1000 - 3 * 86400) === "3 days ago"`);
 check("the time it was updated: day, month, year and seconds", `stamp(new Date(2026, 10, 4, 11, 27, 42)) === "4 Nov 2026, 11:27:42"`);
 check("outside its tmux session: where it runs", `look({ state: "on (outside its tmux session)", tmux: "x-0001",
