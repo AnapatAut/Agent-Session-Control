@@ -11,6 +11,36 @@ Each version's **Upgrading** says what to do beyond installing it. Each version 
 (`vX.Y.Z`) and a GitHub Release with the same notes; install one from its source archive, as the
 README's Updating says.
 
+## v1.8.0 — 2026-12-01 — The app named after the machine; `show_user`
+
+### New
+- **The app is named after the machine.** `<machine> · Agent Session Control` in the tab, the
+  app's window and what serve-dash lists, the machine being the first part of `dash.json`'s
+  `"host"`: dashboards on several machines tell apart. On a phone's home screen, which cuts a
+  label to about 11 characters, the machine comes first, with thin spaces round the dot. The
+  heading stays "Agent Session Control"; under it, `<account>@<host>` (after login only).
+- **`"show_user": true`** in `dash.json` adds your account, for two users' dashboards on one
+  machine: `<account>@<machine> · Agent Session Control`, on the home screen `<machine> ·
+  <account>`. Your account is then readable without a login by any device on the tailnet that
+  reaches the port (the app's manifest and the refusal page are served before the login check).
+  Anything but true or false stops the dashboard, saying why.
+
+### Changed
+- **`dash.json`'s `"name"` is no longer used.** One that is set is ignored, never refused (even
+  one 1.7.0 would refuse); the dashboard's log and a notice on the page say so.
+
+### Fixed
+- **The resurrect heartbeat sits level with the tags beside it.** Its class was also an action
+  result's, whose top margin put it 5px low; it has a class of its own and is 18px tall, as the
+  others.
+
+### Upgrading
+Install the release as usual (`sudo ./install.sh` from the unpacked archive). If your `dash.json`
+has a `"name"`, remove it (it is ignored); add `"show_user": true` if two users' dashboards on
+one machine need telling apart. A phone shows the new name once the app is added to its home
+screen again. From 1.6.0 or older, the earlier versions' Upgrading applies too. A dashboard that
+runs moves to the new release by itself.
+
 ## v1.7.0 — 2026-12-01 — Swap by whom; the resurrect tag a heartbeat; a row's tags on one line
 
 ### New
