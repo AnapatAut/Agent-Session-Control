@@ -11,6 +11,34 @@ Each version's **Upgrading** says what to do beyond installing it. Each version 
 (`vX.Y.Z`) and a GitHub Release with the same notes; install one from its source archive, as the
 README's Updating says.
 
+## v1.7.0 — 2026-12-01 — Swap by whom; the resurrect tag a heartbeat; a row's tags on one line
+
+### New
+- **Swap by whom, from the swap pill.** The memory card's swap pill opens its own pop-over, as
+  its key does for memory: the swap in use split into you, other login users and the system, then
+  your biggest in swap (up to 5). Yours is your fair share (SwapPss; VmSwap where that cannot be
+  read), other users' their VmSwap (an estimate, as for memory), the system the rest. The pill is
+  a button only once it shows 1 MB or more; at 0 MB, or with no swap, it stays plain. It wraps on
+  a narrow card instead of running past it. The key's pop-over is now headed "Your biggest in
+  RAM".
+
+### Changed
+- **The resurrect tag on the list is an icon: a heartbeat.** Grey, or amber while the favorite is
+  off; its title says what it is, or why a reboot would not bring it back while off. Not ↻: the
+  header's Refresh is that arrow. The sheet's Resurrect setting shows the same heartbeat, so
+  opening a favorite says what the tag means.
+- **A row's tags get the rest of the row.** On a computer, a note column that nothing ever filled
+  held about a third of each row, so a few tags (Working, its memory, rc, resurrect) wrapped onto
+  a second line beside empty space. It is gone; a phone's rows are as before.
+
+### Fixed
+- **A sheet's "#ID · folder" line no longer runs under its close button (✕)**, on every sheet.
+
+### Upgrading
+Install the release as usual (`sudo ./install.sh` from the unpacked archive); nothing else to do.
+From 1.5.0 or older, the earlier versions' Upgrading applies too. A dashboard that runs moves to
+the new release by itself.
+
 ## v1.6.0 — 2026-11-30 — Starting, Stopping and Restarting on the page; rc and Resurrect while off
 
 ### New
