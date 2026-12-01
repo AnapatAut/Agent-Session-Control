@@ -1032,7 +1032,7 @@ slow_clear() { tm send-keys -t "$spane" -N 40 BSpace; poll 10 slow_quiet || stop
 slow_quiet() { local a; a=$(tm capture-pane -p -t "$spane"); sleep 0.5; [ "$a" = "$(tm capture-pane -p -t "$spane")" ] && slow_empty; }
 lines() { grep -c 'line: ' "$HOME/claude-args.log"; }
 # take_back of the command, called at once; the stall flag removed 4.5 s after it starts (when
-# take_back has waited for the prompt to stop changing, sent its BSpaces and waited 2 s for them)
+# take_back has waited for the prompt to stop changing and sent its BSpaces)
 take_back_held() {
 	python3 -I -c 'import sys, os, threading; sys.path.insert(0, sys.argv[1]); from asc import rclive
 threading.Timer(4.5, os.remove, [sys.argv[4]]).start()
@@ -1125,6 +1125,34 @@ touch "$HOME/fake-slow-keys"
 out=$(asctl rc "$ids" off); rm -f "$HOME/fake-slow-keys"
 seen 'off now' <<<"$out" && [ -z "$(slow_bridge)" ] \
 	&& ok "rc off, a dialog redrawn late: Disconnect chosen, one Up at a time" || bad "rc off, a dialog redrawn late: Disconnect chosen, one Up at a time" "slow dialog: $out / $(tm capture-pane -p -t "$spane" | tail -6 | tr "\n" "|")"
+asctl off "$ids" --force >/dev/null; asctl forget "$ids" >/dev/null
+}
+
+case_rc_left() {
+slow_setup 22222222-3333-4444-8555-000000000040
+n0=$(lines)
+echo "== rc now: a claude that goes busy as asctl types, its BSpaces taken late"
+# not idle any more from two looks: a session file unreadable once is no change; the second said
+st=$(python3 -I - "$REPO" <<'EOF'
+import sys; sys.path.insert(0, sys.argv[1]); from asc import rclive as r
+def looks(*seq):
+    it = iter(seq)
+    r.status = lambda pid: next(it)
+    return r.left_idle(1, gap=0)
+print("once" if looks(None, "idle") is None and looks("busy", "idle") is None and looks("idle") is None else "-")
+print("said" if looks("busy", "busy") == "claude did not stay idle (its status: busy)"
+      and looks(None, None) == "claude did not stay idle (its session file could not be read)" else "-")
+EOF
+)
+grep -qx once <<<"$st" && ok "not idle any more: two looks, a session file unreadable once is no change" || bad "not idle any more: two looks, a session file unreadable once is no change" "left_idle: $st"
+grep -qx said <<<"$st" && ok "not idle any more: the reason says what the second look showed" || bad "not idle any more: the reason says what the second look showed" "left_idle said: $st"
+# the claude goes busy once text is in its prompt, and takes the first BSpace 5 s late (longer than
+# the 2 s, then 1.5 s quiet, take_back waited before): nothing sent, its prompt emptied
+touch "$HOME/fake-busy-typed"; echo 5 > "$HOME/fake-bspace-late"; flagged
+out=$(asctl rc "$ids" on --title "Slow chat")
+rm -f "$HOME/fake-busy-typed" "$HOME/fake-bspace-late"
+seen 'not changed now: claude did not stay idle (its status: busy); nothing was sent$' <<<"$out" && slow_empty && [ -z "$(slow_bridge)" ] && [ "$(lines)" = "$n0" ] \
+	&& ok "went busy as asctl typed, its BSpaces taken late: nothing sent, nothing left in its prompt" || bad "went busy as asctl typed, its BSpaces taken late: nothing sent, nothing left in its prompt" "busy typed: $out / $(slow_prompt)"
 asctl off "$ids" --force >/dev/null; asctl forget "$ids" >/dev/null
 }
 
@@ -2821,7 +2849,7 @@ rm -f "$HOME/fake-title-silent"
 asctl off "$im" --force >/dev/null; asctl forget "$im" >/dev/null; rm -f "$(tfile "$MK")"; rm -rf "${SD:?}/rc/$im"
 }
 
-run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks
+run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks
 
 echo "asc: $pass passed, $fail failed"
 [ "$fail" = 0 ]

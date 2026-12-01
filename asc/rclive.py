@@ -14,7 +14,9 @@ Nobody at its tmux session may have typed in the last TYPED_S seconds, nor while
 (its clients' last key; asctl's own keys are not a client's): else nothing is typed, or Enter
 not pressed and nothing taken back. A slow claude (a busy host) draws the typed keys late: its
 prompt is read once it stopped changing, and while it shows only a start of what asctl typed
-(the rest on its way), up to a limit.
+(the rest on its way), up to a limit. "Not idle" any more is two looks at its session file 0.3 s
+apart (one read while claude writes it is not a change). A claude that went busy, or a slow one,
+can take asctl's BSpaces late: their effect is waited for up to TAKE_BACK_S.
 On: `/remote-control <title>` (always the title: without one claude.ai shows a random name;
 only letters, digits, space, . _ -, as anything else could open a menu or be read by tmux).
 Off: `/remote-control` opens a dialog (Disconnect this session / Show QR code / Continue,
@@ -30,6 +32,7 @@ import time
 from . import live, tmuxctl
 
 TYPED_S = 5  # a key at its tmux session this recently: someone is at it, asctl does not type there
+TAKE_BACK_S = 15  # how long a take-back waits for its BSpaces to empty the prompt (a busy or slow claude)
 
 ANSI = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")  # colours; links (OSC 8)
 DIM = re.compile(r"\x1b\[2m.*?(?=\x1b\[(?:0|22)?m|$)")  # a placeholder ("Try ...") is dim
@@ -158,6 +161,19 @@ def status(pid):
     return (session(pid) or {}).get("status")
 
 
+def left_idle(pid, gap=0.3):
+    """Why claude is no longer idle, or None: two looks gap seconds apart, so that a session file
+    read once while claude writes it (no status) is not taken for a change; the reason says what
+    the second look showed."""
+    if status(pid) == "idle":
+        return None
+    time.sleep(gap)
+    now = status(pid)
+    if now == "idle":
+        return None
+    return "claude did not stay idle (" + (f"its status: {now}" if now else "its session file could not be read") + ")"
+
+
 def dialog_open(pid, scr):
     """The Disconnect dialog, not a quote of it: claude waiting, no input box, at the bottom."""
     return status(pid) == "waiting" and prompt_text(scr) is None and any(DISCONNECT in l for l in bottom(scr))
@@ -222,7 +238,9 @@ def take_back(pane, cmd, meanwhile):
     """Remove what asctl typed, only when the prompt holds nothing but (a start of) it, read once
     it stopped changing, and meanwhile() (why not: someone else typed) says None. Keys reach
     claude in order, so every key of cmd comes before the BSpaces: len(cmd) of them leave the
-    prompt empty however much of cmd a slow claude had drawn, none of it too."""
+    prompt empty however much of cmd a slow claude had drawn, none of it too. A claude that went
+    busy, or one slow on a busy host, may take them late: their effect is waited for up to
+    TAKE_BACK_S, never pressed again."""
     if tmuxctl.pane_in_mode(pane):
         tmuxctl.send_pane(pane, "-X", "cancel")
     t = prompt_text(steady(pane))
@@ -232,7 +250,7 @@ def take_back(pane, cmd, meanwhile):
         if meanwhile():
             return "nothing was sent, but what asctl typed is left in its prompt (someone typed there too); check it"
         tmuxctl.send_pane(pane, *["BSpace"] * len(cmd))
-        t = "" if wait_for(lambda: prompt_text(screen(pane)) == "", 2) else settled(pane)
+        t = "" if wait_for(lambda: prompt_text(screen(pane)) == "", TAKE_BACK_S) else prompt_text(steady(pane))
     if t == "":
         return "nothing was sent"
     return "nothing was sent, but its prompt now holds " + (repr(t) if t else "something asctl cannot read") + "; check it"
@@ -259,10 +277,8 @@ def enter(s, cmd, check):
         why = "its prompt did not show the command as typed"
     elif tmuxctl.pane_in_mode(pane):
         why = "its pane went into copy mode"
-    elif status(pid) != "idle":
-        why = "claude did not stay idle"
     else:
-        why = check(scr, before) or typed_in(s, since)
+        why = left_idle(pid) or check(scr, before) or typed_in(s, since)
     if why:
         return why + "; " + take_back(pane, cmd, lambda: typed_in(s, since))
     tmuxctl.send_pane(pane, "Enter")

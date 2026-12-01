@@ -236,7 +236,10 @@ and started when Claude Code's session file says. Tests: `tests/asc.sh`.
 Disconnect in the dialog it opens) into that claude's own pane, only when claude is idle, the
 pane not in copy mode, the prompt empty and nobody typing at its tmux session (no key from an
 attached client in the last 5 s, nor while it types), and checks the screen and the session
-file before and after. Otherwise it changes only the setting and says why. See `asc/rclive.py`.
+file before and after. Otherwise it changes only the setting and says why. Claude counts as no
+longer idle after two looks at its session file 0.3 s apart. When something changed before Enter,
+asctl removes what it typed (only that, and only when nobody else typed), waiting up to 15 s for a
+busy or slow claude to take the keys. See `asc/rclive.py`.
 
 A rename does not restart: `--resume` reconnects to the conversation's claude.ai session, which
 keeps its title, so only `/rename` changes it. A start with remote control (also a restart,

@@ -6,6 +6,9 @@
 # shows the trust prompt with "No, exit" selected for a folder not trusted yet, exits 143 on
 # SIGTERM after removing its session file, and leaves the file behind on SIGKILL.
 # $HOME/fake-busy: status "busy"; $HOME/fake-wait: "waiting" (a question or dialog open);
+# $HOME/fake-busy-typed: "busy" while its prompt holds text (a claude that goes busy as asctl types);
+# $HOME/fake-bspace-late, its text seconds: the first BSpace taken that late (the flag removed as it
+# starts; the keys after it wait their turn), as a claude busy with something else;
 # $HOME/fake-rc: remote control live (bridgeSessionId set). $HOME/fake-quote: first shows a
 # transcript that quotes the trust prompt (not as the last lines) and logs any key it gets in 3 s.
 # Then a REPL like 2.1.316's: an input box between two rules ("❯" and a no-break space; with
@@ -171,6 +174,7 @@ mkdir -p "$HOME/.claude/sessions"
 cwd=$PWD; buf=""; dialog=0; sel=2; last=""; pend=0; was=""; at=0; task=""; started=${EPOCHREALTIME/./}; started=$((started / 1000))
 write() {
 	local status=idle bridge=""; [ -e "$HOME/fake-busy" ] && status=busy; [ -e "$HOME/fake-wait" ] && status=waiting
+	[ -e "$HOME/fake-busy-typed" ] && [ -n "$buf" ] && status=busy
 	[ $dialog = 1 ] && status=waiting
 	[ -n "$rc" ] && bridge=',"bridgeSessionId":"'"$rc"'"'
 	[ -e "$HOME/fake-rc" ] && bridge=',"bridgeSessionId":"session_fake"'
@@ -291,7 +295,9 @@ while :; do
 			if [[ $buf == /* && $buf != *" "* && -e $HOME/fake-menu-first ]]; then buf=/remote-controller; fi
 			enter
 		fi
-	elif [ "$k" = $'\x7f' ]; then buf=${buf%?}
+	elif [ "$k" = $'\x7f' ]; then
+		if [ -e "$HOME/fake-bspace-late" ]; then w=$(cat "$HOME/fake-bspace-late"); rm -f "$HOME/fake-bspace-late"; sleep "$w"; fi
+		buf=${buf%?}
 	elif [ $dialog = 0 ]; then
 		[ -z "$buf" ] && [ -e "$HOME/fake-mangle" ] && buf=x
 		buf+=$k

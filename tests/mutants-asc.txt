@@ -193,12 +193,11 @@ asc/rclive.py %%%     while (time.monotonic() - since < quiet or part(t)) and %%
 asc/rclive.py %%% t is not None and t != typed and %%% t is not None and %%% settled: all of what was typed, or other text, is taken once it stops changing %%% rc_slow
 asc/rclive.py %%% and t != typed and typed.startswith(t) %%% and t != typed %%% settled: all of what was typed, or other text, is taken once it stops changing %%% rc_slow
 asc/rclive.py %%% *["BSpace"] * len(cmd)) %%% *["BSpace"] * len(t)) %%% take back, a slow claude: the whole command removed once its prompt stopped changing %%% rc_slow
-asc/rclive.py %%% else settled(pane) %%% else prompt_text(screen(pane)) %%% take back, a slow claude: the whole command removed once its prompt stopped changing %%% rc_slow
 asc/rclive.py %%%             if not wait_for(lambda: marked(steady(pane)) != was, 5):⏎                tmuxctl.send_pane(pane, "Escape")⏎                return "its dialog did not show the selection move; closed it"⏎ %%%             time.sleep(0.3)⏎ %%% rc off, a dialog redrawn late: Disconnect chosen, one Up at a time %%% rc_slow_typed
 asc/rclive.py %%% if t is not None and cmd.startswith(t): %%% if t and cmd.startswith(t): %%% take back, nothing drawn yet: removed as it shows %%% rc_slow_seen
 asc/rclive.py %%%     why = typed_in(s, since)⏎    if why:⏎        return why⏎ %%%     why = None⏎ %%% rc on: not when someone at its tmux session typed just now %%% rc_slow_seen
 asc/rclive.py %%%     if any(a >= since for a in acts): %%%     if False: %%% rc on: not when someone at its tmux session typed just now %%% rc_slow_seen
-asc/rclive.py %%% why = check(scr, before) or typed_in(s, since) %%% why = check(scr, before) %%% someone typed while asctl typed: no Enter, its prompt left as it is %%% rc_slow_typed
+asc/rclive.py %%% or check(scr, before) or typed_in(s, since) %%% or check(scr, before) %%% someone typed while asctl typed: no Enter, its prompt left as it is %%% rc_slow_typed
 asc/rclive.py %%%         if meanwhile(): %%%         if False: %%% someone typed while asctl typed: no Enter, its prompt left as it is %%% rc_slow_typed
 asc/events.py %%% [i for r, i in mine if r < per] %%% [i for r, i in mine] %%% kept: a favorite's last 200 however old; others 7 days; before a forget is an earlier favorite's %%% events
 asc/events.py %%%         elif t >= cut: %%%         elif True: %%% pruned: an event past 7 days and a broken line %%% events
@@ -458,3 +457,9 @@ asc/cli.py %%% @marked("restarting") %%% @marked("starting") %%% restart: restar
 asc/cli.py %%%         ex = started_exit(e)  # a restart's old pane may write its record late: never shown for the new one %%%         ex = last_exit_full(e["id4"]) %%% an exit record a pane no longer in its session wrote: not shown (a restart's old pane writes late) %%% marks
 asc/cli.py %%%     mark_now(id4)  # trust: from Enter until its claude is up %%%     pass %%% trust: starting from Enter until its claude is up, never waiting at a prompt %%% marks
 asc/cli.py %%%         mark_done(id4)  # its claude is up, at a prompt, or did not come up: its state says which %%%         pass %%% starting ends once its claude is up: on while the start still sends its claude.ai title %%% marks
+asc/rclive.py %%% TAKE_BACK_S = 15 %%% TAKE_BACK_S = 2 %%% went busy as asctl typed, its BSpaces taken late: nothing sent, nothing left in its prompt %%% rc_left
+asc/rclive.py %%%         why = left_idle(pid) or check %%%         why = check %%% went busy as asctl typed, its BSpaces taken late: nothing sent, nothing left in its prompt %%% rc_left
+asc/rclive.py %%%     if now == "idle": %%%     if False: %%% not idle any more: two looks, a session file unreadable once is no change %%% rc_left
+asc/rclive.py %%%     now = status(pid) %%%     now = None %%% not idle any more: two looks, a session file unreadable once is no change %%% rc_left
+asc/rclive.py %%% f"its status: {now}" if now else %%% "busy" if now else %%% not idle any more: the reason says what the second look showed %%% rc_left
+asc/rclive.py %%% "its session file could not be read" %%% "its file was not read" %%% not idle any more: the reason says what the second look showed %%% rc_left
