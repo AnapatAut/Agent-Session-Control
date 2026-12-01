@@ -251,7 +251,7 @@ function favRow(e) {
   const rs = rcState(e);
   if (rs) { const t = tag("rc", "rc " + rs); t.title = RC_SAYS[rs]; meta.push(t); }
   if (e.resurrect) {  // only its heartbeat (the sheet's Resurrect shows the same): its title and label say it
-    const t = kids(tag("", "res " + (l.resOff ? "wait" : "")), pulseIcon()), says = l.resOff ? "Resurrect on. " + RES_OFF : RES_ON;
+    const t = kids(tag("", "beat " + (l.resOff ? "wait" : "")), pulseIcon()), says = l.resOff ? "Resurrect on. " + RES_OFF : RES_ON;
     t.title = says;
     t.setAttribute("role", "img");
     t.setAttribute("aria-label", says);

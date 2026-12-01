@@ -88,14 +88,14 @@ check("resurrect on: its row's tag only a heartbeat (no text), its title and lab
   const ids = ["0002", "0003r", "0006"];
   try {
     const all = (x) => [x, ...(x.kids || []).flatMap(all)];
-    const tagOf = (e) => all(favRow(e)).filter((x) => String(x.className || "").split(" ").includes("res"))
+    const tagOf = (e) => all(favRow(e)).filter((x) => String(x.className || "").split(" ").includes("beat"))
       .map((x) => [x.className, x.textContent, x.title, x.attrs.role, x.attrs["aria-label"],
                    x.kids.map((k) => [k.tag, k.attrs.viewBox, k.attrs["aria-hidden"], k.kids.map((q) => q.tag + " " + q.attrs.d)])]);
     const off = tagOf(F("0002")), on = tagOf(Object.assign({}, F("0003"), { id4: "0003r", resurrect: true })), none = tagOf(F("0006"));
     const why = all(favRow(F("0002"))).filter((x) => String(x.className || "").split(" ").includes("why"));
     const icon = [["svg", "0 0 24 24", "true", ["path M1 12h5l3-9 6 18 3-9h5"]]], OFF = "Resurrect on. Off now: a reboot brings back only favorites that were on";
-    return JSON.stringify([off, on, none, why.length]) === JSON.stringify([[["tag res wait", "", OFF, "img", OFF, icon]],
-        [["tag res ", "", "Resurrect on: a reboot brings it back", "img", "Resurrect on: a reboot brings it back", icon]], [], 0])
+    return JSON.stringify([off, on, none, why.length]) === JSON.stringify([[["tag beat wait", "", OFF, "img", OFF, icon]],
+        [["tag beat ", "", "Resurrect on: a reboot brings it back", "img", "Resurrect on: a reboot brings it back", icon]], [], 0])
       || JSON.stringify([off, on, none, why.map((x) => x.textContent)]);
   } finally { document = d; for (const i of ids) { rows.delete("fav:" + i); used.delete("fav:" + i); } }
 })()`);

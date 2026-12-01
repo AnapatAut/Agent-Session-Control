@@ -158,9 +158,10 @@ h1 { font-size: 26px; line-height: 31px; font-weight: 700; margin: 0; letter-spa
        background: var(--well); color: var(--mute); white-space: nowrap; }
 .tag.rc.live { background: var(--lime); color: var(--ink); } .tag.rc.down { background: var(--amber-soft); color: var(--amber); }
 .tag.wait { background: var(--amber-soft); color: var(--amber); }  /* resurrect on, but off: a reboot won't bring it back */
-.tag.res { padding: 3px 7px; }  /* only its heartbeat */
-.tag.res svg { display: block; width: 14px; height: 14px; }
-.tag.res svg, .opt .t.ico svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+/* only its heartbeat: a class of its own (.res is an action's result text), 18px tall as the others */
+.tag.beat { padding: 2px 7px; }
+.tag.beat svg { display: block; width: 14px; height: 14px; }
+.tag.beat svg, .opt .t.ico svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .st { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .st.busy { color: var(--blue); } .st.idle { color: #5d6b12; } .st.bad { color: var(--red); } .st.wait { color: var(--amber); }
 .why { grid-column: 1 / -1; font-size: 12px; line-height: 1.4; color: var(--red); font-weight: 600; padding-left: 20px; }

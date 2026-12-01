@@ -456,11 +456,27 @@ seen -F '.sheet { position: relative;' "$CSS" && seen -F 'padding: 22px 22px max
 	&& [ -n "$xw" ] && [ "${h2:-0}" -ge $((xw + 8)) ] && [ "${s2:-0}" -ge $((xw + 8)) ] \
 	&& ok "a sheet's name and its folder line keep clear of the ✕ (its width and a gap)" \
 	|| bad "a sheet's name and its folder line keep clear of the ✕ (its width and a gap)" "app.css: $(grep -E '^\.sheet( \.x| h2| \.s2)? ' "$CSS")"
-seen -F '.tag.res svg { display: block; width: 14px; height: 14px; }' "$CSS" \
-	&& seen -F '.tag.res svg, .opt .t.ico svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }' "$CSS" \
+seen -F '.tag.beat { padding: 2px 7px; }' "$CSS" && seen -F '.tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; padding: 3px 8px;' "$CSS" \
+	&& seen -F '.tag.beat svg { display: block; width: 14px; height: 14px; }' "$CSS" \
+	&& seen -F '.tag.beat svg, .opt .t.ico svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }' "$CSS" \
 	&& seen -F '.opt .t.ico { display: flex; align-items: center; gap: 6px; } .opt .t.ico svg { flex: none; width: 16px; height: 16px; }' "$CSS" \
-	&& ok "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" \
-	|| bad "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag, 16px before Resurrect's title on its line" "app.css: $(grep -E '\.(tag\.res|t\.ico)' "$CSS")"
+	&& ok "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag 18px tall as the others, 16px before Resurrect's title on its line" \
+	|| bad "the heartbeat: a line in the text's colour (not filled), 14px in a row's tag 18px tall as the others, 16px before Resurrect's title on its line" "app.css: $(grep -E '\.(tag(\.beat)?|t\.ico) ' "$CSS")"
+# A class a row's tag carries must not be styled by another rule too: the heartbeat's was "res", which
+# an action's result text also has, and took its margin (5px low beside the other tags). A rule that
+# also needs a class no tag has (.st.wait, a status) does not reach a tag.
+python3 -I -c 'import re, sys
+css = re.sub(r"/\*.*?\*/", "", open(sys.argv[1]).read(), flags=re.S)
+bad = []
+for block in re.findall(r"([^{}]+)\{", css):
+    for sel in block.split(","):
+        for comp in re.split(r"[\s>+~]+", sel.strip()):
+            cl = re.findall(r"\.([\w-]+)", comp)
+            # a part that a tag matches (all its classes a tag can carry) but not as .tag
+            if cl and set(cl) <= {"tag", "rc", "live", "down", "set", "wait", "beat"} and "tag" not in cl:
+                bad.append(sel.strip())
+assert not bad, bad' "$CSS" 2>"$T/err" \
+	&& ok "a row's tag classes (rc, live, down, set, wait, beat): no rule but the tag's own (an action's result is .res)" || bad "a row's tag classes (rc, live, down, set, wait, beat): no rule but the tag's own (an action's result is .res)" "$(tail -3 "$T/err")"
 # A row: its name and folder, then its tags in the rest of the row (no empty note column beside them);
 # a phone: its tags under its name, indented as its name.
 seen -F '       grid-template-columns: minmax(0, 1.5fr) minmax(0, 2.2fr) 24px; grid-template-areas: "head meta sw";' "$CSS" \
