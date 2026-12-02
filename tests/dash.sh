@@ -1171,7 +1171,7 @@ echo "== Claude Code's cleanup: the earliest date, a conversation deleted, a new
 ttr="$HOME/.claude/projects/-w/$sid3.jsonl"; mkdir -p "${ttr%/*}" "$HOME/.claude"
 printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$W" "$sid3" > "$ttr"; touch -d '85 days ago' "$ttr"
 echo '{"cleanupPeriodDays": 90}' > "$HOME/.claude/settings.json"
-state | jq -e --arg i "$id3" --argjson at "$(( $(stat -c %Y "$ttr") + 90 * 86400 ))" '.keep == {"days": 90, "where": "your settings"} and (.favorites[] | select(.id4 == $i) | .delete_at == $at and .gone == false)' >/dev/null \
+state | jq -e --arg i "$id3" --argjson at "$(( $(stat -c %Y "$ttr") + 90 * 86400 ))" '.keep == {"days": 90, "where": "your settings", "yours": 90, "managed": null} and (.favorites[] | select(.id4 == $i) | .delete_at == $at and .gone == false)' >/dev/null \
 	&& ok "state: cleanupPeriodDays and where it is set; a favorite's earliest deletion (its transcript's last write + 90 days)" || bad "state: cleanupPeriodDays and where it is set; a favorite's earliest deletion (its transcript's last write + 90 days)" "state: $(state | jq -c --arg i "$id3" '[.keep, (.favorites[] | select(.id4 == $i) | [.delete_at, .gone])]')"
 echo '{"cleanupPeriodDays": 0}' > "$HOME/.claude/settings.json"
 state | jq -e --arg i "$id3" '.keep == null and (.favorites[] | select(.id4 == $i) | .delete_at == null)' >/dev/null \
@@ -1188,6 +1188,31 @@ for n in (True, "yes", None):
 out=$(post '{"action":"on","new":true,"id":"'"$id3"'","tmux":"trio-'"$id3"'"}')
 [ "$(tail -1 <<<"$out")" = 200 ] && claude_in "trio-$id3" >/dev/null && state | jq -e --arg i "$id3" '.favorites[] | select(.id4 == $i) | .gone == false' >/dev/null \
 	&& ok "Start a new conversation from the page: on, no longer deleted" || bad "Start a new conversation from the page: on, no longer deleted" "page --new: $out"
+echo "== Keep conversations: Claude Code's cleanupPeriodDays from the page (asctl retention)"
+CS="$HOME/.claude/settings.json"; mkdir -p "$ASC_CLAUDE_MANAGED"; echo '{"cleanupPeriodDays": 90}' > "$CS"; echo '{"cleanupPeriodDays": 365}' > "$ASC_CLAUDE_MANAGED/managed-settings.json"
+state | jq -e '.keep == {"days": 365, "where": "managed settings", "yours": 90, "managed": 365}' >/dev/null && k1=ok || k1=$(state | jq -c .keep)
+rm -f "$ASC_CLAUDE_MANAGED/managed-settings.json"; echo '{}' > "$CS"
+[ "$k1" = ok ] && state | jq -e '.keep == {"days": 30, "where": "the default", "yours": null, "managed": null}' >/dev/null \
+	&& ok "state: keep: the period that applies, where from, yours and the managed settings' own (null: not set)" || bad "state: keep: the period that applies, where from, yours and the managed settings' own (null: not set)" "$k1 / $(state | jq -c .keep)"
+python3 -I - "$REPO" <<'PY' | tr '\n' '|' | seen -xF "retention 90|retention default|retention 1 --dry-run|retention 36500 --yes|retention 30|refused|refused|refused|refused|refused|refused|refused|refused|" \
+	&& ok "retention from the page: days 1 to 36500 or \"default\", --dry-run and --yes only when true; 0, 36501, a string, true, 9.5, null or none: refused" || bad "retention from the page: days 1 to 36500 or \"default\", --dry-run and --yes only when true; 0, 36501, a string, true, 9.5, null or none: refused" "argv not as expected"
+import sys; sys.path.insert(0, sys.argv[1]); from asc import dash
+for a in ({"days": 90}, {"days": "default"}, {"days": 1, "dry_run": True}, {"days": 36500, "yes": True}, {"days": 30, "yes": "yes", "dry_run": 1},
+          {"days": 0}, {"days": 36501}, {"days": "30"}, {"days": True}, {"days": 9.5}, {"days": None}, {}, {"days": "Default"}):
+    try:
+        print(" ".join(dash.action_argv(dict(a, action="retention", id="retention"))))
+    except dash.RegistryError:
+        print("refused")
+PY
+echo '{"theme": "dark", "cleanupPeriodDays": 90}' > "$CS"
+o1=$(post '{"action":"retention","id":"retention","days":180}'); v1=$(jq .cleanupPeriodDays "$CS")
+o2=$(post '{"action":"retention","id":"retention","days":30}'); v2=$(jq .cleanupPeriodDays "$CS")
+o3=$(post '{"action":"retention","id":"retention","days":30,"dry_run":true}'); v3=$(jq .cleanupPeriodDays "$CS")
+o4=$(post '{"action":"retention","id":"retention","days":30,"yes":true}'); v4=$(jq -c . "$CS")
+[ "$(tail -1 <<<"$o1")" = 200 ] && [ "$v1" = 180 ] && [ "$(tail -1 <<<"$o2")" = 409 ] && head -1 <<<"$o2" | jq -e '.ok == false and (.error | test("^(Claude Code.s next cleanup .about once a day. deletes [0-9]+ conversations?|No conversation is older than 30 days now).* Nothing changed: asctl retention 30 --yes sets it$"))' >/dev/null && [ "$v2" = 180 ] \
+	&& [ "$(tail -1 <<<"$o3")" = 200 ] && head -1 <<<"$o3" | jq -e '.ok and (.out | test("^(Claude Code.s next cleanup|No conversation is older than 30 days now)"))' >/dev/null && [ "$v3" = 180 ] \
+	&& [ "$(tail -1 <<<"$o4")" = 200 ] && [ "$v4" = '{"theme":"dark","cleanupPeriodDays":30}' ] && state | jq -e '.keep.yours == 30' >/dev/null \
+	&& ok "retention from the page: raising sets it; lowering without yes refused (409, saying what goes); dry_run says it, writes nothing; yes sets it" || bad "retention from the page: raising sets it; lowering without yes refused (409, saying what goes); dry_run says it, writes nothing; yes sets it" "$o1 / $o2 / $o3 / $o4 / $v4"
 trio_off; rm -f "$HOME/.claude/settings.json"
 }
 

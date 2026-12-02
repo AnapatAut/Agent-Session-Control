@@ -618,6 +618,242 @@ rm -f "$HOME/.claude/settings.json"
 asctl forget "$idg" >/dev/null
 }
 
+# asctl retention: Claude Code's cleanupPeriodDays said, and set in the user's settings.json only
+# (asc/cli.py write_keep). In a home of its own ($H9): its conversations and favorites only.
+case_retention() {
+H9="$T/h9"; U="$T/h9/.claude/settings.json"; MS="$T/managed/managed-settings.json"; P9="$T/h9/.claude/projects"
+mkdir -p "$P9/-w" "$P9/-v" "$T/managed"; rm -f "$MS"
+R() { HOME="$H9" "$REPO/bin/asctl" retention "$@" </dev/null 2>&1; }
+fp() { if [ -e "$1" ] || [ -L "$1" ]; then stat -c '%i %Y %a %F' "$1"; md5sum < "$1"; else echo none; fi; }
+py9() { HOME="$H9" python3 -I - "$REPO" "$@"; }
+echo "== retention: Claude Code's cleanupPeriodDays"
+o1=$(R); printf '{"cleanupPeriodDays": 90}' > "$U"; o2=$(R)
+echo '{"cleanupPeriodDays": 365}' > "$MS"; o3=$(R); rm "$U"; o4=$(R); rm -f "$MS"
+seen -F "keep conversations: 30 days (the default). Claude Code deletes a conversation not used for this long" <<<"$o1" \
+	&& seen -Fx "keep conversations: 90 days (your settings). Claude Code deletes a conversation not used for this long, and its other old files." <<<"$o2" \
+	&& seen -F "keep conversations: 365 days (managed settings); your settings say 90, which applies only when longer." <<<"$o3" \
+	&& seen -Fx "keep conversations: 365 days (managed settings). Claude Code deletes a conversation not used for this long, and its other old files." <<<"$o4" \
+	&& ok "retention: the period and where from (the default, yours, managed settings longer: yours said when set)" || bad "retention: the period and where from (the default, yours, managed settings longer: yours said when set)" "$o1 / $o2 / $o3 / $o4"
+printf '{\n  "theme": "dark",\n  "zz": [1, {"a": "\xc3\xa9"}],\n  "cleanupPeriodDays": 90,\n  "b": true\n}\n' > "$U"; chmod 640 "$U"; cp "$U" "$T/u0"
+printf '{\n  "theme": "dark",\n  "zz": [\n    1,\n    {\n      "a": "\xc3\xa9"\n    }\n  ],\n  "cleanupPeriodDays": 120,\n  "b": true\n}\n' > "$T/u1"
+o=$(R 120)
+cmp -s "$U" "$T/u1" && [ "$(stat -c %a "$U")" = 640 ] && cmp -s "$U.asctl-backup" "$T/u0" && [ "$(stat -c %a "$U.asctl-backup")" = 600 ] \
+	&& seen -Fx "keep conversations: 120 days (your settings). Claude Code deletes a conversation not used for this long, and its other old files. Your settings had 90; the file before is kept as ~/.claude/settings.json.asctl-backup." <<<"$o" \
+	&& ok "retention DAYS: that key only, the others kept in order, written as Claude Code does (2-space JSON); its mode kept; the file before kept as settings.json.asctl-backup (0600)" || bad "retention DAYS: that key only, the others kept in order, written as Claude Code does (2-space JSON); its mode kept; the file before kept as settings.json.asctl-backup (0600)" "$o / $(cat "$U")"
+printf '{\n  "theme": "dark",\n  "zz": [\n    1,\n    {\n      "a": "\xc3\xa9"\n    }\n  ],\n  "b": true\n}\n' > "$T/u3"
+o=$(R default --yes); f1="$(fp "$U") $(fp "$U.asctl-backup")"; o2=$(R default); f2="$(fp "$U") $(fp "$U.asctl-backup")"
+cmp -s "$U" "$T/u3" && f3=ok || f3="not as expected: $(cat "$U")"
+printf '{"a": 1, "cleanupPeriodDays": 40}' > "$U"; R 50 >/dev/null
+printf '{\n  "a": 1,\n  "cleanupPeriodDays": 50\n}' > "$T/u2"
+[ "$f3" = ok ] && seen -F "keep conversations: 30 days (the default)." <<<"$o" && seen -F "Your settings had 120;" <<<"$o" \
+	&& seen -Fx "keep conversations: your settings already have none; nothing changed" <<<"$o2" && [ "$f1" = "$f2" ] && cmp -s "$U" "$T/u2" \
+	&& ok "retention default: the key removed; already so: nothing written; a file without a last newline stays so" || bad "retention default: the key removed; already so: nothing written; a file without a last newline stays so" "$f3 / $o / $o2 / $f1 / $f2 / $(od -c "$U" | tail -3)"
+f0="$(fp "$U") $(fp "$U.asctl-backup")"; why=""
+for v in 0 36501 100000 abc 1e3 "" -- -5; do
+	[ "$v" = -- ] && continue
+	o=$(R -- "$v") && why="$why $v: exit 0"
+	[ "$v" = -5 ] || seen -Fx "asctl: retention: a number of days from 1 to 36500, or default" <<<"$o" || why="$why $v: $o"
+done
+[ -z "$why" ] && [ "$f0" = "$(fp "$U") $(fp "$U.asctl-backup")" ] \
+	&& ok "retention: 0, over 36500, a word, -5: refused, nothing written" || bad "retention: 0, over 36500, a word, -5: refused, nothing written" "$why"
+mkdir -p "$H9/dot"; mv "$U" "$H9/dot/cs.json"; ln -s ../dot/cs.json "$U"; rm -f "$U.asctl-backup"
+o=$(R 200)
+[ -L "$U" ] && [ "$(readlink "$U")" = ../dot/cs.json ] && [ "$(jq .cleanupPeriodDays "$H9/dot/cs.json")" = 200 ] \
+	&& [ "$(jq .cleanupPeriodDays "$H9/dot/cs.json.asctl-backup")" = 50 ] && [ ! -e "$U.asctl-backup" ] && sl=ok || sl="$o / $(ls -l "$H9/.claude" "$H9/dot")"
+rm "$U"; ln -s ../dot/none.json "$U"; o=$(R 200)
+[ "$sl" = ok ] && seen -Fx "asctl: ~/.claude/settings.json is a symlink to nothing: fix it by hand" <<<"$o" && [ ! -e "$H9/dot/none.json" ] \
+	&& ok "retention: a symlinked settings.json: its target written (its backup beside it), the link kept; a link to nothing: refused" || bad "retention: a symlinked settings.json: its target written (its backup beside it), the link kept; a link to nothing: refused" "$sl / $o"
+rm -f "$U" "$U.asctl-backup"; why=""
+for x in '{not json' '{"a": 1, "a": 2}' '{"a": NaN}' '[1]' '{"cleanupPeriodDays": 0}' '{"cleanupPeriodDays": "90"}'; do
+	printf '%s' "$x" > "$U"; f0=$(fp "$U")
+	o=$(R 100 --yes) && why="$why [$x]: exit 0"
+	[ "$f0" = "$(fp "$U")" ] && [ ! -e "$U.asctl-backup" ] || why="$why [$x]: written"
+	seen -E "^asctl: (Claude Code's settings \(yours or the managed ones\) cannot be read, or hold a cleanupPeriodDays it refuses: its cleanup is paused until they are fixed by hand; nothing changed|~/.claude/settings.json does not read as JSON \(the key 'a' is there twice\): fix it by hand)$" <<<"$o" || why="$why [$x]: $o"
+done
+rm -f "$U"; mkdir "$U"; o=$(R 100); rmdir "$U"; mkfifo "$U"; o2=$(timeout 10 bash -c 'HOME="$1" "$2/bin/asctl" retention </dev/null 2>&1' _ "$H9" "$REPO"); rm "$U"
+seen -Fx "asctl: Claude Code's settings (yours or the managed ones) cannot be read, or hold a cleanupPeriodDays it refuses: its cleanup is paused until they are fixed by hand; nothing changed" <<<"$o" || why="$why [a folder]: $o"
+seen -Fx "asctl: Claude Code's settings (yours or the managed ones) cannot be read, or hold a cleanupPeriodDays it refuses: its cleanup is paused until they are fixed by hand" <<<"$o2" || why="$why [a fifo]: $o2"
+mkdir "$U"; e=$(py9 <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); from asc import cli
+try:
+    cli.write_keep(100)
+except cli.RegistryError as x:
+    print(x)
+PY
+); rmdir "$U"
+[ "$e" = "~/.claude/settings.json is not a file of your own: fix it by hand" ] || why="$why [write_keep, a folder]: $e"
+printf '{"cleanupPeriodDays": 90}\n' > "$U"; f0=$(fp "$U"); chmod 500 "$H9/.claude"; o=$(R 100); chmod 700 "$H9/.claude"
+seen -Fx "asctl: ~/.claude/settings.json could not be written (Permission denied): nothing changed" <<<"$o" && [ "$f0" = "$(fp "$U")" ] && [ ! -e "$U.asctl-backup" ] || why="$why [a folder not writable]: $o"
+rm -f "$U"
+[ -z "$why" ] && ok "retention: refused, nothing written: not JSON, a key twice, NaN, not an object, a value Claude Code refuses, a folder, a folder it cannot write in; a FIFO not waited on" || bad "retention: refused, nothing written: not JSON, a key twice, NaN, not an object, a value Claude Code refuses, a folder, a folder it cannot write in; a FIFO not waited on" "$why"
+o=$(R 100); f=$(printf '{\n  "cleanupPeriodDays": 100\n}\n' | cmp -s - "$U" && stat -c %a "$U")
+mv "$H9/.claude" "$H9/claude-aside"; o2=$(R 100); mv "$H9/claude-aside" "$H9/.claude"
+[ "$f" = 600 ] && [ ! -e "$U.asctl-backup" ] && seen -F "Your settings had none." <<<"$o" && ! seen "kept as" <<<"$o" \
+	&& seen -Fx "asctl: there is no ~/.claude: Claude Code has not run as you" <<<"$o2" \
+	&& ok "retention: no settings.json yet: made (0600), no backup; no ~/.claude: refused" || bad "retention: no settings.json yet: made (0600), no backup; no ~/.claude: refused" "$f / $o / $o2"
+echo "== retention: lowering says what Claude Code's next cleanup deletes, and asks"
+A9=22222222-3333-4444-8555-00000000a901 B9=22222222-3333-4444-8555-00000000a902 C9=22222222-3333-4444-8555-00000000a903
+D9=22222222-3333-4444-8555-00000000a904 E9=22222222-3333-4444-8555-00000000a905
+for s in $A9 $B9 $C9 $D9 $E9; do echo '{}' > "$P9/-w/$s.jsonl"; done; echo '{}' > "$P9/-w/notes.jsonl"; echo '{}' > "$P9/-v/$A9.jsonl"
+touch -d '50 days ago' "$P9/-w/$A9.jsonl" "$P9/-w/$B9.jsonl" "$P9/-w/$E9.jsonl" "$P9/-w/notes.jsonl"; touch -d '70 days ago' "$P9/-w/$C9.jsonl"
+py9 "$A9" "$B9" "$C9" <<'PY' || stop "favorites in a home of the case's own"
+import sys; sys.path.insert(0, sys.argv[1]); from asc import registry
+with registry.changing() as d:
+    for i, (n, s) in enumerate(zip(("ay", "bee", "cee"), sys.argv[2:])):
+        d["entries"][f"990{i + 1}"] = {"id4": f"990{i + 1}", "name": n, "tmux": f"{n}-990{i + 1}", "session_id": s, "cwd": "/w"}
+PY
+printf '{"cleanupPeriodDays": 90}\n' > "$U"; f0=$(fp "$U"); rm -f "$U.asctl-backup"
+o=$(R 40); x=$?
+[ "$x" = 1 ] && seen -Fx "asctl: Claude Code's next cleanup (about once a day) deletes 3 conversations not used in 40 days, 2 of them favorites: bee-9902, cee-9903. They can't be brought back. Its other old files go too. Nothing changed: asctl retention 40 --yes sets it" <<<"$o" \
+	&& [ "$f0" = "$(fp "$U")" ] && [ ! -e "$U.asctl-backup" ] \
+	&& ok "retention, lower, no terminal: refused, saying how many conversations go and which favorites (by the newest copy of each; a session id's file only); nothing written" || bad "retention, lower, no terminal: refused, saying how many conversations go and which favorites (by the newest copy of each; a session id's file only); nothing written" "$x: $o"
+o1=$(R 40 --dry-run); o2=$(R 60 --dry-run); o3=$(R 80 --dry-run); o4=$(R 120 --dry-run)
+seen -Fx "Claude Code's next cleanup (about once a day) deletes 3 conversations not used in 40 days, 2 of them favorites: bee-9902, cee-9903. They can't be brought back. Its other old files go too." <<<"$o1" \
+	&& seen -Fx "Claude Code's next cleanup (about once a day) deletes 1 conversation not used in 60 days, 1 of them a favorite: cee-9903. It can't be brought back. Its other old files go too." <<<"$o2" \
+	&& seen -Fx "No conversation is older than 80 days now. From now on Claude Code's cleanup (about once a day) deletes one not used for 80 days, and its other old files too." <<<"$o3" \
+	&& seen -Fx "keep conversations: 120 days; nothing is deleted sooner" <<<"$o4" && [ "$f0" = "$(fp "$U")" ] && [ ! -e "$U.asctl-backup" ] \
+	&& ok "retention --dry-run: what lowering deletes (none now: said); raising: nothing sooner; nothing written" || bad "retention --dry-run: what lowering deletes (none now: said); raising: nothing sooner; nothing written" "$o1 / $o2 / $o3 / $o4"
+o=$(R 40 --yes); ev=$(tail -1 "$H9/.local/state/agent-session-control/events.jsonl" 2>/dev/null)
+[ "$(jq .cleanupPeriodDays "$U")" = 40 ] && seen -F "keep conversations: 40 days (your settings)." <<<"$o" \
+	&& [ "$(jq -r '[.kind, .by, .text] | join("|")' <<<"$ev")" = "setting|cli|keep conversations: 40 in your settings (was 90)" ] \
+	&& ok "retention --yes: lowered; a setting event" || bad "retention --yes: lowered; a setting event" "$o / $ev"
+tty9=$(py9 <<'PY'
+import os, pty, subprocess, sys
+def run(answer):
+    m, s = pty.openpty()
+    p = subprocess.Popen([os.path.join(sys.argv[1], "bin", "asctl"), "retention", "20"], stdin=s, stdout=s, stderr=s, close_fds=True)
+    os.close(s); out = b""
+    while b"[y/N] " not in out:
+        try:
+            b = os.read(m, 4096)
+        except OSError:
+            break
+        if not b:
+            break
+        out += b
+    os.write(m, answer + b"\n")
+    while True:
+        try:
+            b = os.read(m, 4096)
+        except OSError:
+            break
+        if not b:
+            break
+        out += b
+    os.close(m)
+    return p.wait(timeout=30), out.decode().replace("\r", "")
+a, b = run(b"n"), run(b"y")
+print(repr((a, b)))
+PY
+)
+[ "$(jq .cleanupPeriodDays "$U")" = 20 ] && seen -F "(1, \"Claude Code's next cleanup (about once a day) deletes 3 conversations not used in 20 days, 2 of them favorites: bee-9902, cee-9903. They can't be brought back. Its other old files go too.\\nKeep conversations 20 days? [y/N] n\\nnothing changed\\n\")" <<<"$tty9" \
+	&& seen -F "(0, \"Claude Code's next cleanup" <<<"$tty9" && seen -F "y\\nkeep conversations: 20 days (your settings)." <<<"$tty9" \
+	&& ok "retention, lower, on a terminal: says what goes and asks: n: nothing changed (exit 1); y: set" || bad "retention, lower, on a terminal: says what goes and asks: n: nothing changed (exit 1); y: set" "$tty9"
+echo '{"cleanupPeriodDays": 365}' > "$MS"; o=$(R 10); o2=$(R 10 --dry-run); rm -f "$MS"
+[ "$(jq .cleanupPeriodDays "$U")" = 10 ] && seen -F "keep conversations: 365 days (managed settings); your settings say 10, which applies only when longer." <<<"$o" \
+	&& seen -Fx "keep conversations: 365 days; nothing is deleted sooner" <<<"$o2" \
+	&& ok "retention: managed settings longer: lowering yours does not ask (the period that applies stays)" || bad "retention: managed settings longer: lowering yours does not ask (the period that applies stays)" "$o / $o2"
+printf '{"cleanupPeriodDays": 90}\n' > "$U"
+py9 "$U" <<'PY' && ok "write_keep: the file changed while asctl wrote it (other bytes, or the same ones in a new file): refused, the other writer's file left as it is, no temp file left" || bad "write_keep: the file changed while asctl wrote it (other bytes, or the same ones in a new file): refused, the other writer's file left as it is, no temp file left" "write_keep"
+import glob, os, sys
+sys.path.insert(0, sys.argv[1]); from asc import cli
+U = sys.argv[2]; real, n = cli._settings_raw, [0]
+def raw(p):
+    n[0] += 1
+    if n[0] == 2:
+        with open(p + ".new", "w") as f: f.write(other)
+        os.replace(p + ".new", p)
+    return real(p)
+cli._settings_raw = raw
+for other in ('{"other": 1}\n', None):  # None: the same bytes as read, in a new file
+    n[0] = 0; other = other or open(U).read()
+    try:
+        cli.write_keep(30)
+    except cli.RegistryError as x:
+        assert str(x) == "~/.claude/settings.json changed while asctl wrote it (Claude Code may have saved it): nothing changed; try again", x
+    else:
+        raise AssertionError("written")
+    assert open(U).read() == other and n[0] == 2
+    assert sorted(os.listdir(os.path.dirname(U))) == ["projects", "settings.json", "settings.json.asctl-backup"], os.listdir(os.path.dirname(U))
+PY
+printf '{"cleanupPeriodDays": 90}\n' > "$U"; f0=$(fp "$U")
+SD9="$H9/.local/state/agent-session-control"; rm -f "$SD9/held" "$SD9/go"
+py9 "$SD9" <<'PY' &
+import fcntl, os, sys, time
+sys.path.insert(0, sys.argv[1]); from asc import registry
+fd = os.open(os.path.join(registry.state_dir(), "claude-settings.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX); open(os.path.join(sys.argv[2], "held"), "w").close()
+end = time.monotonic() + 30
+while not os.path.exists(os.path.join(sys.argv[2], "go")) and time.monotonic() < end:
+    time.sleep(0.05)
+PY
+hold=$!; poll 10 test -e "$SD9/held" || stop "the settings lock held by another process"
+HOME="$H9" "$REPO/bin/asctl" retention 100 </dev/null >"$T/r9.out" 2>&1 & a9=$!
+# blocked on the lock: the kernel says so (its wait channel, or /proc/locks' waiter line)
+waits9() { grep -q lock "/proc/$a9/wchan" 2>/dev/null || grep -Eq -- "-> FLOCK +ADVISORY +WRITE +$a9 " /proc/locks; }
+# shellcheck disable=SC2329  # called by poll
+ended_or_waits9() { ! kill -0 "$a9" 2>/dev/null || waits9; }
+poll 10 ended_or_waits9 || stop "asctl retention neither ended nor waited on the lock in 10 s"
+w=$(waits9 && echo waits); f1=$(fp "$U"); touch "$SD9/go"; wait "$a9"; x=$?; wait "$hold"; rm -f "$SD9/held" "$SD9/go"
+[ "$w" = waits ] && [ "$f0" = "$f1" ] && [ "$x" = 0 ] && [ "$(jq .cleanupPeriodDays "$U")" = 100 ] \
+	&& ok "write_keep: one at a time (another asctl retention holding the lock: waited for)" || bad "write_keep: one at a time (another asctl retention holding the lock: waited for)" "$w / exit $x / $(cat "$T/r9.out")"
+py9 "$T/managed" <<'PY' && ok "keep_parts: yours, and the largest managed one; NaN refused as Claude Code does; the period that applies (keep_of)" || bad "keep_parts: yours, and the largest managed one; NaN refused as Claude Code does; the period that applies (keep_of)" "keep_parts"
+import json, os, sys
+sys.path.insert(0, sys.argv[1]); from asc import cli
+M, U = sys.argv[2], os.path.expanduser("~/.claude/settings.json")
+MS, D = os.path.join(M, "managed-settings.json"), os.path.join(M, "managed-settings.d", "50-x.json")
+def put(p, x):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f: f.write(x if isinstance(x, str) else json.dumps(x))
+try:
+    put(U, {"cleanupPeriodDays": 90}); assert cli.keep_parts() == {"yours": 90, "managed": None}
+    put(MS, {"cleanupPeriodDays": 60}); put(D, {"cleanupPeriodDays": 45}); assert cli.keep_parts() == {"yours": 90, "managed": 60}
+    put(D, {"cleanupPeriodDays": 400}); assert cli.keep_parts() == {"yours": 90, "managed": 400}
+    put(U, {}); assert cli.keep_parts() == {"yours": None, "managed": 400}
+    os.remove(MS); os.remove(D); assert cli.keep_parts() == {"yours": None, "managed": None}
+    put(U, '{"x": NaN}'); assert cli.keep_parts() is None
+    put(U, "[" * 100000 + "]" * 100000); assert cli.keep_parts() is None
+    put(U, {"cleanupPeriodDays": 90}); assert cli.keep_days({"yours": 5, "managed": None}) == (5, "your settings") and cli.keep_days(None) is None
+    assert cli.keep_of(None, None) == 30 and cli.keep_of(10, None) == 10 and cli.keep_of(None, 7) == 7 and cli.keep_of(10, 20) == 20 and cli.keep_of(20, 10) == 20
+finally:
+    for p in (MS, D):
+        if os.path.exists(p): os.remove(p)
+PY
+py9 "$U" <<'PY' && ok "write_keep refuses, nothing written: unreadable, over 1 MB, not your own, NaN, not an object, nested too deep; a file over 64 KB read whole; lower_said: five favorites named, then how many more" || bad "write_keep refuses, nothing written: unreadable, over 1 MB, not your own, NaN, not an object, nested too deep; a file over 64 KB read whole; lower_said: five favorites named, then how many more" "write_keep"
+import json, os, sys
+sys.path.insert(0, sys.argv[1]); from asc import cli
+U = sys.argv[2]
+def refused(text, why, mode=0o600, start=False):
+    with open(U, "w") as f: f.write(text)
+    os.chmod(U, mode); before = (os.stat(U).st_ino, os.stat(U).st_mtime_ns)
+    try:
+        cli.write_keep(10)
+    except cli.RegistryError as x:
+        assert (str(x).startswith(why) and str(x).endswith("): fix it by hand")) if start else str(x) == why, (str(x), why)
+    else:
+        raise AssertionError(("written", why))
+    finally:
+        os.chmod(U, 0o600)
+    assert (os.stat(U).st_ino, os.stat(U).st_mtime_ns) == before and not os.path.exists(U + ".asctl-backup"), why
+if os.path.exists(U + ".asctl-backup"): os.remove(U + ".asctl-backup")
+refused("{}", "~/.claude/settings.json cannot be read: Permission denied", 0)
+refused('{"x": "' + "y" * (1 << 20) + '"}', "~/.claude/settings.json is over 1 MB: fix it by hand")
+refused('{"a": NaN}', "~/.claude/settings.json does not read as JSON (NaN is not JSON): fix it by hand")
+refused("[1]", "~/.claude/settings.json is not a JSON object: fix it by hand")
+refused("[" * 100000 + "]" * 100000, "~/.claude/settings.json does not read as JSON (maximum recursion depth exceeded", start=True)
+uid = os.getuid; cli.os.getuid = lambda: uid() + 1
+try:
+    refused("{}", "~/.claude/settings.json is not a file of your own: fix it by hand")
+finally:
+    cli.os.getuid = uid
+with open(U, "w") as f: json.dump({"big": "z" * 100000, "cleanupPeriodDays": 9}, f)
+cli.write_keep(10); d = json.load(open(U)); assert d == {"big": "z" * 100000, "cleanupPeriodDays": 10}, len(open(U).read())
+cli.old_conversations = lambda days: (9, ["a", "b", "c", "d", "e", "f", "g"])
+assert cli.lower_said(10) == ("Claude Code's next cleanup (about once a day) deletes 9 conversations not used in 10 days, 7 of them favorites: "
+                              "a, b, c, d, e and 2 more. They can't be brought back. Its other old files go too."), cli.lower_said(10)
+PY
+}
+
 # asctl new: a new favorite in a folder pasted by path, started as new (no transcript yet); its
 # folder's checks. Claude Code's trust prompt: a start leaves its claude waiting at it (never
 # answered by asctl itself), asctl trust answers it, Off closes it.
@@ -2935,7 +3171,7 @@ rm -f "$HOME/fake-title-silent"
 asctl off "$im" --force >/dev/null; asctl forget "$im" >/dev/null; rm -f "$(tfile "$MK")"; rm -rf "${SD:?}/rc/$im"
 }
 
-run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone
+run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone retention
 
 echo "asc: $pass passed, $fail failed"
 [ "$fail" = 0 ]

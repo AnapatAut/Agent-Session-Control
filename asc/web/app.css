@@ -241,6 +241,11 @@ html.locked, html.locked body { overflow: hidden; }
 .lim input:focus-visible::-webkit-slider-thumb { box-shadow: 0 1px 3px rgba(0,0,0,.3), 0 0 0 2px #fff, 0 0 0 4px var(--blue); }
 .lim input:focus-visible::-moz-range-thumb { box-shadow: 0 1px 3px rgba(0,0,0,.3), 0 0 0 2px #fff, 0 0 0 4px var(--blue); }
 .lim input:disabled { opacity: .5; cursor: default; }
+.keep { padding: 12px 16px; border-top: 1px solid var(--line); }
+.keep .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.keep .t { font-size: 14px; font-weight: 600; } .keep .v { font-size: 14px; font-weight: 700; } .keep .d { font-size: 12px; color: var(--mute); margin-top: 1px; }
+.keep .chips { margin-top: 10px; }
+.keep .chip:disabled { opacity: .5; cursor: default; }
 .lim .lbls { position: relative; margin: 0 11px; height: 30px; font-size: 11px; color: var(--mute); }
 .lim .lbls span { position: absolute; transform: translateX(-50%); text-align: center; line-height: 1.25; }
 .lim .lbls span.on { color: var(--ink); font-weight: 700; }

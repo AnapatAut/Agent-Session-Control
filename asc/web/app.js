@@ -573,10 +573,78 @@ function limShow() {
   inp.closest(".lim").querySelector(".v").textContent = v + "%";
   for (const s of inp.closest(".lim").querySelectorAll(".lbls span")) s.classList.toggle("on", s.dataset.v === String(v));
 }
+// Keep conversations: Claude Code's cleanupPeriodDays (asctl retention). The state's keep: the
+// period that applies, where from, and the user's and the managed settings' own (null: not set);
+// null: not known. A chip sets the user's; a lower period that applies asks first, saying what
+// Claude Code's next cleanup deletes (asctl retention --dry-run).
+const KEEP_DEFAULT = 30;
+const KEEPS = [[30, "30"], [90, "90"], [180, "180"], [365, "1 year"], [3650, "10 years"]];
+function keepOf(yours, managed) {  // the period that applies (asc/cli.py's keep_of)
+  const got = [yours, managed].filter((x) => x !== null && x !== undefined);
+  return got.length ? Math.max(...got) : KEEP_DEFAULT;
+}
+function keepText(k) {
+  if (!k) return "Claude Code's settings (yours or the managed ones) can't be read, or hold a value it refuses: " +
+    "its cleanup is paused until they are fixed by hand.";
+  const why = k.where === "managed settings"
+    ? `Managed settings keep ${k.days} days` + (k.yours !== null ? `; yours (${k.yours}) applies only when longer.` : ".")
+    : k.where === "your settings" ? "Set in your settings (cleanupPeriodDays)." : "Claude Code's default (cleanupPeriodDays not set).";
+  return "Claude Code deletes a conversation not used for this long, and its other old files. " + why;
+}
+function keepRow() {
+  const r = kids(el("div", null, "keep"), kids(el("div", null, "head"), el("span", "Keep conversations", "t"), el("span", "", "v")),
+    el("div", "", "d"), el("div", null, "chips"));
+  r.id = "keep";
+  return r;
+}
+// the row from the state, in place: its chips made again only when they change (a focused one keeps it)
+function keepShow() {
+  const r = $("keep");
+  if (!r) return;
+  const k = S && S.keep, mine = k ? (k.yours !== null ? k.yours : KEEP_DEFAULT) : null;
+  r.querySelector(".v").textContent = k ? `${k.days} days` : "Can't tell";
+  r.querySelector(".d").textContent = keepText(k);
+  const list = KEEPS.slice();
+  if (mine !== null && !list.some(([v]) => v === mine)) list.push([mine, String(mine)]);  // set by hand
+  list.sort((a, b) => a[0] - b[0]);
+  const box = r.querySelector(".chips"), sig = JSON.stringify([list, mine]);
+  if (box.dataset.sig !== sig) {
+    const had = box.contains(document.activeElement) ? document.activeElement.dataset.v : null;
+    box.dataset.sig = sig;
+    box.replaceChildren(...list.map(([v, t]) => {
+      const c = kids(el("button", t, "chip"), v === KEEP_DEFAULT ? el("span", "default", "n") : null);
+      c.type = "button";
+      c.dataset.v = String(v);
+      c.setAttribute("aria-label", `Keep conversations ${v} days` + (v === KEEP_DEFAULT ? " (default)" : ""));
+      c.setAttribute("aria-pressed", String(v === mine));
+      c.addEventListener("click", () => keepPick(v === KEEP_DEFAULT ? "default" : v));
+      return c;
+    }));
+    const back = had && box.querySelector(`[data-v="${had}"]`);
+    if (back) back.focus({ preventScroll: true });
+  }
+  for (const c of box.children) c.disabled = !k || pending.has("retention");
+}
+async function keepPick(days) {
+  const k = S && S.keep;
+  if (!k || pending.has("retention")) return;
+  const yours = days === "default" ? null : days;
+  if ((k.yours !== null ? k.yours : KEEP_DEFAULT) === (yours !== null ? yours : KEEP_DEFAULT)) return;  // pressed already
+  const now = keepOf(yours, k.managed), body = { action: "retention", id: "retention", days };
+  if (now >= k.days) return act(body);
+  pending.add("retention");
+  syncSettings();
+  let j;
+  try { j = await post({ ...body, dry_run: true }); } finally { pending.delete("retention"); syncSettings(); }
+  if (!j.ok) return toast("Refused: " + (j.error || "unknown error"));
+  if (await ask({ title: `Keep conversations ${now} days?`, text: j.out || "", ok: `Keep ${now} days`, danger: true }))
+    return act({ ...body, yes: true });
+}
 function settingsSheet() {
   const out = [el("h2", "Settings"), kids(el("div", null, "opts"), limitRow(),
     opt("Restart after an out-of-memory kill", "Favorites only. At most every 10 min, 30 if killed again.",
-      sw(false, "Restart after an out-of-memory kill", () => autoRestart(!(S.settings && S.settings.auto_restart)))))];
+      sw(false, "Restart after an out-of-memory kill", () => autoRestart(!(S.settings && S.settings.auto_restart)))),
+    keepRow())];
   // which code this dashboard runs: asc/VERSION and its release (asctl --version says the same)
   if (S && typeof S.version === "string" && S.version) out.push(el("p", "asctl " + S.version, "ver"));
   return out;
@@ -595,25 +663,29 @@ function syncSettings() {
     if (!limDrag && !pending.has("start_limit")) inp.value = String(startLimit());
     limShow();
   }
+  keepShow();
 }
 
 // One action; returns {ok, out|error}. Off refused as busy, and On or New session refused for
 // memory, offer the forced one after a confirm (never automatic).
-async function act(body) {
-  const id = body.id || body.ref || body.path;
-  pending.add(id);
-  if (sheetOf) renderSheet();  // every control of this session off until the answer
-  let j;
+// the action's answer only: {ok, out|error} (act says it, and draws the page again)
+async function post(body) {
   try {
     const r = await fetch("api/action", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Asctl-Token": token },
       body: JSON.stringify(body),
     });
-    j = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
+    return await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
   } catch (e) {
-    j = { ok: false, error: "the dashboard did not answer (" + e.message + ")" };
+    return { ok: false, error: "the dashboard did not answer (" + e.message + ")" };
   }
+}
+async function act(body) {
+  const id = body.id || body.ref || body.path;
+  pending.add(id);
+  if (sheetOf) renderSheet();  // every control of this session off until the answer
+  let j = await post(body);
   if (!j.ok && body.action === "off" && !body.force && /busy/.test(j.error || "") &&
       await ask({ title: `${body.tmux} is busy`, text: j.error + "\n\nForce it off anyway? Everything in it ends.",
                   ok: "Force off", danger: true })) {

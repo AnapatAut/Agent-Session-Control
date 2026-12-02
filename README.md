@@ -163,7 +163,14 @@ the earliest date Claude Code can delete it (its transcript's last write + the p
 `cleanupPeriodDays` of `~/.claude/settings.json` and the machine's managed settings, else 30; a
 project's own settings can only make it longer, and a settings file asctl cannot read, or a value
 Claude Code refuses, gives no date): `asctl list` from 7 days before; a message in the
-conversation starts the period again.
+conversation starts the period again. `asctl retention` says the period and where it comes from;
+`asctl retention DAYS` (1 to 36500, or `default`) sets it in `~/.claude/settings.json`, the only
+Claude Code file asctl writes: that key only, every other one kept, a symlinked file's target
+written, through a temp file renamed into place (refused when the file changed meanwhile, or does
+not read as a JSON object), the file before kept as `settings.json.asctl-backup`. Lowering the
+period that applies says first how many conversations Claude Code's next cleanup deletes (about
+once a day), and which favorites, and asks (`--yes`: does not ask; `--dry-run`: only says); the
+machine's managed settings, when longer, still apply.
 A claude that ends at once is said in seconds, with its exit code (on stderr: the page shows it).
 
 ```bash
@@ -215,8 +222,10 @@ asctl events 0421           # what happened to it (on, off, rename, refused, end
                             # last 50 (--limit N; 200 are kept); no ID: all, machine events too
 asctl start-limit 75        # settings: start only under 75% of memory used (60 to 85 in steps of 5;
                             # `default` is 80; no value shows it)
+asctl retention 90          # Claude Code keeps a conversation not used for 90 days (its
+                            # cleanupPeriodDays, in ~/.claude/settings.json); lowering asks first
 asctl auto-restart on       # the watcher starts again a favorite killed under memory pressure (off:
-                            # it only logs; see below). The dashboard's gear sets both too
+                            # it only logs; see below). The dashboard's gear sets all three too
 ```
 
 `asctl --help` lists every command and flag.
@@ -377,7 +386,9 @@ and an exit code shows only when a pane of its session now wrote it (a restart's
 write late). Notices say when asctl boot is bringing
 favorites back after a reboot, when asctl is not set up for the user, and when the watcher has
 not run for 5 min. The gear by Refresh opens Settings: the start limit (a slider, 60 to 85% used,
-the orange mark on the memory bar), the out-of-memory auto-restart switch, and under them the
+the orange mark on the memory bar), the out-of-memory auto-restart switch, Keep conversations
+(Claude Code's period, where it comes from, and 30, 90, 180 days, 1 or 10 years to pick; a lower
+one asks first, saying what Claude Code's next cleanup deletes), and under them the
 version its server runs (`asctl --version`'s, as of the server's start). New session makes a
 favorite from its name and a folder pasted by path (`asctl new`), in auto mode, Remote control on
 unless turned off there. A past conversation's sheet names the folder it was started in; when

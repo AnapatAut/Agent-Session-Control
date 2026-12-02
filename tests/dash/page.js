@@ -744,6 +744,8 @@ run(`var settingsRig = (body) => (chain = chain.then(async () => {
     e.closest = (sel) => { for (let x = e; x; x = x.parent) if (match(sel)(x)) return x; return null; };
     e.querySelector = (sel) => under(e, match(sel))[0] || null; e.querySelectorAll = (sel) => under(e, match(sel));
     e.focus = () => { doc.activeElement = e; };
+    e.contains = (x) => x === e || under(e, (k) => k === x).length > 0;
+    Object.defineProperty(e, "children", { get: () => e.kids });
     all.push(e); return e;
   };
   const body0 = mk("body"), sheet = mk("div"); sheet.id = "sheet";
@@ -778,6 +780,9 @@ check("settings sheet: let go on a new value: sent once, the value as a number; 
   rig(`await go("input", 85); const p = go("change"); const busy = lim.disabled === true; S = { settings: { start_limit: 85 } }; await p;
   return busy && JSON.stringify(sent) === '[{"action":"start_limit","id":"start_limit","pct":85}]' && lim.value === "85" && lim.disabled === false && out.textContent === "85%";`));
 check("settings sheet: let go on the saved value (moved and back): nothing sent", rig(`await go("input", 75); await go("input", 70); await go("change"); return sent.length === 0 && lim.value === "70";`));
+check("settings sheet: Keep conversations last in it, drawn from the state (not known: Can't tell, its chips off)",
+  rig(`const k = $("keep"), chips = k.querySelector(".chips").kids, opts = sheet.kids.find((x) => x.className === "opts");
+  return opts.kids[opts.kids.length - 1] === k && k.querySelector(".v").textContent === "Can't tell" && chips.length === 5 && chips.every((c) => c.disabled);`));
 check("settings sheet: refused: back to the saved value",
   rig(`answer.reply = { ok: false, error: "start limit: no" }; await go("input", 60); await go("change"); return sent.length === 1 && lim.value === "70" && out.textContent === "70%";`));
 check("settings sheet: a redraw while it is being moved leaves it; after let go it follows the state",
@@ -831,6 +836,73 @@ check("Claude Code's cleanup in a sheet: deleted: On not pressable, why in red w
     "The old conversation cannot be brought back. Its name, folder, rc and resurrect stay; claude starts empty on the same session id (asctl on 0014 --new).",
     '[{"action":"on","new":true,"id":"0014","tmux":"g-0014"}]', "Off · conversation deleted", true, ["warn: " + said], "from " + day(at) + " (at the earliest)",
     ["warn: " + said30], [], "from " + day(now + 20 * 86400) + " (at the earliest)"];
+  return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got) + " != " + JSON.stringify(want);
+})()`);
+// Keep conversations (asctl retention) in Settings: its row drawn from the state with a stand-in
+// document (getElementById finds the row), then its chips pressed with ask, act, post and toast stubbed.
+run(`var keepDoc = (rows) => {
+  const all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {}, disabled: false,
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { this.on = f; },
+    replaceChildren(...c) { this.kids = c; }, contains(x) { return all(this).includes(x); }, get children() { return this.kids; }, focus() {},
+    querySelector(s) {
+      const c = /^\\.(\\S+)$/.exec(s), v = /^\\[data-v="(.*)"\\]$/.exec(s);
+      return all(this).slice(1).find((y) => c ? y.className.split(" ").includes(c[1]) : v ? y.dataset.v === v[1] : false) || null;
+    } });
+  return { createElement: mk, getElementById: (id) => (id === "keep" ? rows.row : null), activeElement: null };
+};
+var keepSeen = (keep) => {
+  const d = document, k = S.keep, rows = {};
+  document = keepDoc(rows);
+  try {
+    rows.row = keepRow(); S.keep = keep; keepShow();
+    const q = (s) => rows.row.querySelector(s), chips = q(".chips").kids;
+    return { v: q(".v").textContent, d: q(".d").textContent, chips: chips.map((c) => c.textContent + (c.kids.length ? "+" + c.kids[0].textContent : "")),
+      on: chips.filter((c) => c.attrs["aria-pressed"] === "true").map((c) => c.dataset.v), off: chips.map((c) => c.disabled), row: rows.row };
+  } finally { document = d; S.keep = k; }
+};`);
+check("Keep conversations: the period and where from; its chips (30 default, 90, 180, 1 year, 10 years), yours pressed (30 when not set), one set by hand its own chip in order; not known: said, chips off; off while it runs", `(() => {
+  const base = "Claude Code deletes a conversation not used for this long, and its other old files. ";
+  const a = keepSeen({ days: 90, where: "your settings", yours: 90, managed: null });
+  const b = keepSeen({ days: 365, where: "managed settings", yours: 45, managed: 365 });
+  const c = keepSeen({ days: 30, where: "the default", yours: null, managed: null });
+  const m = keepSeen({ days: 400, where: "managed settings", yours: null, managed: 400 });
+  const n = keepSeen(null);
+  pending.add("retention");
+  let p; try { p = keepSeen({ days: 90, where: "your settings", yours: 90, managed: null }); } finally { pending.delete("retention"); }
+  const got = [a.v, a.d, a.chips, a.on, a.off, b.v, b.d, b.chips, b.on, c.v, c.d, c.on, m.d, m.on, n.v, n.d, n.off, p.off];
+  const want = ["90 days", base + "Set in your settings (cleanupPeriodDays).", ["30+default", "90", "180", "1 year", "10 years"], ["90"], [false, false, false, false, false],
+    "365 days", base + "Managed settings keep 365 days; yours (45) applies only when longer.", ["30+default", "45", "90", "180", "1 year", "10 years"], ["45"],
+    "30 days", base + "Claude Code's default (cleanupPeriodDays not set).", ["30"], base + "Managed settings keep 400 days.", ["30"],
+    "Can't tell", "Claude Code's settings (yours or the managed ones) can't be read, or hold a value it refuses: its cleanup is paused until they are fixed by hand.",
+    [true, true, true, true, true], [true, true, true, true, true]];
+  return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got) + " != " + JSON.stringify(want);
+})()`);
+check("Keep conversations, a chip: higher: set at once; the pressed one: nothing; lower: what goes asked first (asctl retention --dry-run's words), then set with yes, or nothing; the 30 chip sends default; managed settings longer: no question; higher than yours, a shorter managed one: set at once; one running: nothing; a refused dry run: said, not asked", `(async () => {
+  await Promise.allSettled(LATER.slice());
+  const keep = { ask, act, post, toast }, asked = [], sent = [], posted = [], toasts = [];
+  let yes = false, dry = { ok: true, out: "Claude Code's next cleanup (about once a day) deletes 2 conversations not used in 30 days." };
+  const press = async (k, v) => { const r = keepSeen(k); const c = r.row.querySelector('[data-v="' + v + '"]'); const s = S.keep; S.keep = k; try { await c.on(); } finally { S.keep = s; } };
+  const mine = { days: 90, where: "your settings", yours: 90, managed: null };
+  try {
+    ask = async (o) => { asked.push([o.title, o.text, o.ok, o.danger]); return yes; };
+    act = async (x) => { sent.push(x); return { ok: true }; };
+    post = async (x) => { posted.push(x); return dry; };
+    toast = (t) => { toasts.push(t); };
+    await press(mine, 180); await press(mine, 90); await press(mine, 30); yes = true; await press(mine, 30);
+    await press({ days: 365, where: "managed settings", yours: 90, managed: 365 }, 30);
+    await press({ days: 90, where: "your settings", yours: 90, managed: 60 }, 180);
+    pending.add("retention"); try { await press(mine, 180); } finally { pending.delete("retention"); }
+    dry = { ok: false, error: "no" }; await press(mine, 30);
+  } finally { ask = keep.ask; act = keep.act; post = keep.post; toast = keep.toast; }
+  const got = [sent, posted, asked, toasts, pending.has("retention")];
+  const want = [[{ action: "retention", id: "retention", days: 180 }, { action: "retention", id: "retention", days: "default", yes: true },
+                 { action: "retention", id: "retention", days: "default" }, { action: "retention", id: "retention", days: 180 }],
+    [{ action: "retention", id: "retention", days: "default", dry_run: true }, { action: "retention", id: "retention", days: "default", dry_run: true },
+     { action: "retention", id: "retention", days: "default", dry_run: true }],
+    [["Keep conversations 30 days?", "Claude Code's next cleanup (about once a day) deletes 2 conversations not used in 30 days.", "Keep 30 days", true],
+     ["Keep conversations 30 days?", "Claude Code's next cleanup (about once a day) deletes 2 conversations not used in 30 days.", "Keep 30 days", true]],
+    ["Refused: no"], false];
   return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got) + " != " + JSON.stringify(want);
 })()`);
 Promise.all(later).then(() => process.exit(fail ? 1 : 0));

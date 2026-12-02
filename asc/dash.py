@@ -452,7 +452,8 @@ def _snapshot(tmux_error=""):
         s["task"] = live.claude_tasks(s, kids) if s["status"] in ("idle", "shell") else ""
     shown = lambda s: ("busy", None) if s["task"] else (s["status"], s["status_at"])  # status, since
     favs, fav_sids, fav_tmux = [], set(), set()
-    lens, keep = past.lengths(registry.state_dir()), cli.keep_days()
+    parts = cli.keep_parts()
+    lens, keep = past.lengths(registry.state_dir()), cli.keep_days(parts)
     for e in sorted(data["entries"].values(), key=lambda e: e["tmux"]):
         st, s = ("unknown", None) if tmux_error else cli.state_of(e, lv, up)
         if s and count.get(s["session_id"], 0) > 1:
@@ -516,8 +517,9 @@ def _snapshot(tmux_error=""):
             "favorites": favs, "active": active, "unknown_files": unknown,
             "boot": boot_status(), "watch_at": watch_at(), "setup": set_up(), "linger": setup.linger_on(), "events_v": events_version(),
             "version": VERSION,
-            # Claude Code's cleanupPeriodDays as asctl knows it (cli.keep_days; None: not known)
-            "keep": {"days": keep[0], "where": keep[1]} if keep else None,
+            # Claude Code's cleanupPeriodDays as asctl knows it (cli.keep_days; None: not known), and
+            # the user's and the managed settings' own (None: not set)
+            "keep": {"days": keep[0], "where": keep[1], "yours": parts["yours"], "managed": parts["managed"]} if keep else None,
             "settings": {"auto_restart": settings.get("auto_restart") is True,
                          "start_limit": memory.start_limit(settings)},
             "on": sum(1 for f in favs if f["state"] == "on")}, fav_sids | {s["session_id"] for s in seen}
@@ -538,6 +540,13 @@ def action_argv(a):
         if type(a.get("pct")) is not int or a["pct"] not in memory.LIMITS:
             raise RegistryError("start_limit needs pct: one of " + ", ".join(map(str, memory.LIMITS)))
         return ["start-limit", str(a["pct"])]
+    if kind == "retention":  # Claude Code's cleanupPeriodDays in the user's settings (asctl retention)
+        d = a.get("days")
+        if d != "default" and not (type(d) is int and 1 <= d <= cli.KEEP_MAX):
+            raise RegistryError(f"retention needs days: 1 to {cli.KEEP_MAX}, or \"default\"")
+        # dry_run: what lowering deletes, for the page's confirm; yes: sent once that was confirmed
+        return (["retention", str(d)] + (["--dry-run"] if a.get("dry_run") is True else [])
+                + (["--yes"] if a.get("yes") is True else []))
     if kind == "fav":
         ref = a.get("ref")
         if not isinstance(ref, str) or not (live.UUID_RE.fullmatch(ref) or re.fullmatch(r"[0-9]{1,10}", ref)):

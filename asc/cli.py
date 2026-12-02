@@ -15,8 +15,11 @@
                                    else), started as On does, or nothing left
   asctl trust ID                   yes to Claude Code's trust prompt for its folder, where a start
                                    left its claude waiting (asctl never answers it by itself)
-  asctl on ID [--force-memory]     start it: a tmux session NAME-ID in its folder, resumed;
-                                   refused when memory is short (asc/memory.py) unless forced
+  asctl on ID [--force-memory] [--new]
+                                   start it: a tmux session NAME-ID in its folder, resumed;
+                                   refused when memory is short (asc/memory.py) unless forced,
+                                   and when Claude Code deleted its conversation (--new: start a
+                                   new one under its name)
   asctl off ID [--force]           end it: claude gets SIGTERM, then its tmux session closes
   asctl rename ID NAME [--restart] a new name (the tmux session too, if it runs); a running
                                    claude, when idle, gets /rename NAME, which claude also sends to
@@ -55,6 +58,14 @@
   asctl start-limit [60..85|default]
                                    the % of memory used a start may begin under, by 5 (80: the
                                    default); no value: says which
+  asctl retention [DAYS|default] [--yes] [--dry-run]
+                                   Claude Code's cleanupPeriodDays: how long it keeps a conversation
+                                   not used, and its other old files; no value: says which and
+                                   where from. DAYS (1..36500) or default: set in your
+                                   ~/.claude/settings.json only (the file before kept as
+                                   settings.json.asctl-backup). Lowering says what Claude Code's next
+                                   cleanup deletes and asks first (--yes: set without asking;
+                                   --dry-run: only say)
   asctl boot [--wait S] [--net-wait S]
                                    bring back the favorites with resurrect on that were on, one
                                    at a time past the memory gates (asctl-boot.service; asc/boot.py)
@@ -69,6 +80,7 @@ server would then be that process's, and restarting the dashboard would end ever
 """
 import contextlib
 import datetime
+import fcntl
 import glob
 import json
 import os
@@ -77,6 +89,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -433,15 +446,13 @@ KEEP_DEFAULT = 30
 WARN_DAYS = 7  # how long before the earliest deletion its warning shows
 
 
-def keep_days():
-    """How many days Claude Code keeps a transcript after its last write, as asctl can know it:
-    (days, where), the largest cleanupPeriodDays of the user's settings ("your settings") and the
-    machine's managed ones ("managed settings": managed-settings.json, managed-settings.d/*.json),
-    else (30, "the default"). A project's own settings can only make it longer, so a date from it
-    is the earliest. None when one of them cannot be read, or holds a value Claude Code refuses
-    (it then pauses its cleanup): no date said."""
+def keep_parts():
+    """cleanupPeriodDays as asctl can read it: {"yours": the user's settings' (None: not set),
+    "managed": the largest of the machine's managed settings (managed-settings.json,
+    managed-settings.d/*.json; None: none sets it)}. None when one of them cannot be read, or holds
+    a value Claude Code refuses (it then pauses its cleanup)."""
     managed = os.environ.get("ASC_CLAUDE_MANAGED", "/etc/claude-code")  # isolation: the tests' own folder
-    files = [("your settings", os.path.expanduser("~/.claude/settings.json")),
+    files = [("your settings", settings_path()),
              ("managed settings", os.path.join(managed, "managed-settings.json"))]
     try:
         files += [("managed settings", p) for p in sorted(glob.glob(os.path.join(glob.escape(managed), "managed-settings.d", "*.json")))]
@@ -450,11 +461,11 @@ def keep_days():
     got = []
     for where, path in files:
         try:
-            with open(path, encoding="utf-8") as f:
-                d = json.loads(f.read(1 << 20))
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as f:  # a FIFO: not waited on
+                d = json.loads(f.read(1 << 20).decode("utf-8"), parse_constant=_no_constant)  # as Claude Code: no NaN
         except FileNotFoundError:
             continue
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return None
         if not isinstance(d, dict):
             return None
@@ -464,7 +475,26 @@ def keep_days():
         if type(v) is not int or v < 1:
             return None
         got.append((v, where))
+    return {"yours": next((v for v, where in got if where == "your settings"), None),
+            "managed": max((v for v, where in got if where == "managed settings"), default=None)}
+
+
+def keep_days(parts=False):
+    """How many days Claude Code keeps a transcript after its last write, as asctl can know it:
+    (days, where), the larger of the user's cleanupPeriodDays ("your settings") and the machine's
+    managed ones ("managed settings"), else (30, "the default"). A project's own settings can only
+    make it longer, so a date from it is the earliest. None when keep_parts() is: no date said."""
+    p = keep_parts() if parts is False else parts
+    if p is None:
+        return None
+    got = [(v, where) for where, v in (("your settings", p["yours"]), ("managed settings", p["managed"])) if v is not None]
     return max(got, key=lambda x: x[0]) if got else (KEEP_DEFAULT, "the default")
+
+
+def keep_of(yours, managed):
+    """The period that applies with these values (keep_days' rule), in days."""
+    got = [v for v in (yours, managed) if v is not None]
+    return max(got) if got else KEEP_DEFAULT
 
 
 def delete_from(e, keep):
@@ -483,6 +513,163 @@ def gone_why(e):
     return (f"its conversation is gone: Claude Code no longer has its transcript (its cleanup deletes one "
             f"not used for cleanupPeriodDays, 30 by default; or it was deleted by hand). asctl on "
             f"{e['id4']} --new starts a new conversation under the same name; asctl forget {e['id4']} removes it")
+
+
+# asctl retention: Claude Code's cleanupPeriodDays, shown, and set in the user's settings only
+KEEP_MAX = 36500  # days (100 years); a larger value breaks Claude Code's date math
+UNKNOWN_KEEP = ("Claude Code's settings (yours or the managed ones) cannot be read, or hold a cleanupPeriodDays "
+                "it refuses: its cleanup is paused until they are fixed by hand")
+
+
+def settings_path():
+    return os.path.expanduser("~/.claude/settings.json")
+
+
+def tilde(path):
+    home = os.path.expanduser("~") + os.sep
+    return "~/" + path[len(home):] if path.startswith(home) else path
+
+
+def keep_said(p):
+    """asctl retention's line for keep_parts() p (not None)."""
+    days, where = keep_days(p)
+    s = f"keep conversations: {days} days ({where})"
+    if where == "managed settings" and p["yours"] is not None:
+        s += f"; your settings say {p['yours']}, which applies only when longer"
+    return s + ". Claude Code deletes a conversation not used for this long, and its other old files."
+
+
+def old_conversations(days):
+    """The conversations Claude Code's next cleanup deletes with a period of days: those whose
+    transcript (the newest copy) was last written before now - days. (count, favorites' names)"""
+    cut, newest = time.time() - days * 86400, {}
+    for p in glob.glob(os.path.join(glob.escape(os.path.expanduser("~")), ".claude", "projects", "*", "*.jsonl")):
+        sid = os.path.basename(p)[:-6]
+        try:
+            m = os.lstat(p).st_mtime
+        except OSError:
+            continue
+        if live.UUID_RE.fullmatch(sid):
+            newest[sid] = max(newest.get(sid, 0), m)
+    old = {sid for sid, m in newest.items() if m < cut}
+    return len(old), sorted(e["tmux"] for e in registry.load()["entries"].values() if e.get("session_id") in old)
+
+
+def lower_said(days):
+    """What lowering the period to days deletes, as said before it is done (the page's confirm too)."""
+    n, favs = old_conversations(days)
+    if n == 0:
+        return (f"No conversation is older than {days} days now. From now on Claude Code's cleanup (about once "
+                f"a day) deletes one not used for {days} days, and its other old files too.")
+    names = ", ".join(favs[:5]) + (f" and {len(favs) - 5} more" if len(favs) > 5 else "")
+    return (f"Claude Code's next cleanup (about once a day) deletes {n} conversation{'' if n == 1 else 's'} not "
+            f"used in {days} days" + (f", {len(favs)} of them {'a favorite' if len(favs) == 1 else 'favorites'}: "
+                                      f"{names}" if favs else "")
+            + f". {'It' if n == 1 else 'They'} can't be brought back. Its other old files go too.")
+
+
+def _pairs(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError(f"the key {k!r} is there twice")
+        d[k] = v
+    return d
+
+
+def _no_constant(c):
+    raise ValueError(f"{c} is not JSON")
+
+
+def write_keep(days):
+    """Set (days) or remove (None) cleanupPeriodDays in ~/.claude/settings.json, every other key
+    kept, as Claude Code writes it (2-space JSON); a symlink: its target. The file before is kept as
+    <name>.asctl-backup; the new one is a temp file (same mode, fsynced) renamed into place, unless
+    the file changed meanwhile. Returns the backup's path, or None when nothing had to change."""
+    path = settings_path()
+    if not os.path.isdir(os.path.dirname(path)):
+        raise RegistryError("there is no ~/.claude: Claude Code has not run as you")
+    if os.path.islink(path) and not os.path.exists(path):
+        raise RegistryError(f"{tilde(path)} is a symlink to nothing: fix it by hand")
+    target = os.path.realpath(path)
+    lock = os.open(os.path.join(registry.state_dir(), "claude-settings.lock"), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        raw, st = _settings_raw(target)
+        try:
+            data = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs, parse_constant=_no_constant) if raw is not None else {}
+        except (ValueError, RecursionError) as x:
+            raise RegistryError(f"{tilde(path)} does not read as JSON ({x}): fix it by hand")
+        if not isinstance(data, dict):
+            raise RegistryError(f"{tilde(path)} is not a JSON object: fix it by hand")
+        if days is None:
+            data.pop("cleanupPeriodDays", None)
+        else:
+            data["cleanupPeriodDays"] = days
+        new = (json.dumps(data, indent=2, ensure_ascii=False) + ("\n" if raw is None or raw.endswith(b"\n") else "")).encode("utf-8")
+        if new == raw:
+            return None
+        backup = target + ".asctl-backup"
+        try:
+            if raw is not None:
+                _write_new(backup, raw, 0o600, None)
+            _write_new(target, new, stat.S_IMODE(st.st_mode) if st else 0o600, (raw, st))
+        except OSError as x:
+            raise RegistryError(f"{tilde(path)} could not be written ({x.strerror}): nothing changed")
+        return backup if raw is not None else ""
+    finally:
+        os.close(lock)
+
+
+def _settings_raw(target):
+    """(bytes, stat) of the settings file, or (None, None) when there is none."""
+    try:
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None, None
+    except OSError as x:
+        raise RegistryError(f"{tilde(target)} cannot be read: {x.strerror}")
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            raise RegistryError(f"{tilde(target)} is not a file of your own: fix it by hand")
+        if st.st_size > 1 << 20:
+            raise RegistryError(f"{tilde(target)} is over 1 MB: fix it by hand")
+        raw = b""
+        while chunk := os.read(fd, 1 << 16):
+            raw += chunk
+        return raw, st
+    finally:
+        os.close(fd)
+
+
+def _write_new(path, data, mode, was):
+    """Write data to path: a temp file next to it (mode, fsynced), renamed into place, then the
+    folder fsynced. was = (bytes, stat) read before: the file must still be just that (None, None:
+    still none), else nothing is written. None: no such check (the backup)."""
+    d = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".asctl-", dir=d)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if was is not None:
+            raw, st = _settings_raw(path)
+            if raw != was[0] or (st and (st.st_ino, st.st_mtime_ns) != (was[1].st_ino, was[1].st_mtime_ns)):
+                raise RegistryError(f"{tilde(path)} changed while asctl wrote it (Claude Code may have saved it): "
+                                    f"nothing changed; try again")
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+    dfd = os.open(d, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
 
 
 def claude_argv(e, resurrect=False):
@@ -1745,6 +1932,44 @@ def cmd_auto_restart(args):
     return 0
 
 
+def cmd_retention(args):
+    """Claude Code's cleanupPeriodDays: said; or set in the user's settings (write_keep), asked
+    first when that lowers the period that applies (old_conversations: what goes)."""
+    p = keep_parts()
+    if p is None:
+        raise RegistryError(UNKNOWN_KEEP + ("; nothing changed" if args.days is not None else ""))
+    if args.days is None:
+        out(keep_said(p))
+        return 0
+    if args.days == "default":
+        v = None
+    elif re.fullmatch(r"[0-9]{1,5}", args.days) and 1 <= int(args.days) <= KEEP_MAX:
+        v = int(args.days)
+    else:
+        raise RegistryError(f"retention: a number of days from 1 to {KEEP_MAX}, or default")
+    old, new = keep_of(p["yours"], p["managed"]), keep_of(v, p["managed"])
+    if args.dry_run:
+        out(lower_said(new) if new < old else f"keep conversations: {new} days; nothing is deleted sooner")
+        return 0
+    if new < old and not args.yes:
+        said = lower_said(new)
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise RegistryError(f"{said} Nothing changed: asctl retention {args.days} --yes sets it")
+        out(said)
+        if input(f"Keep conversations {new} days? [y/N] ").strip().lower() not in ("y", "yes"):
+            out("nothing changed")
+            return 1
+    backup = write_keep(v)
+    if backup is None:
+        out(f"keep conversations: your settings already have {'none' if v is None else v}; nothing changed")
+        return 0
+    was = "none" if p["yours"] is None else str(p["yours"])
+    events.log("setting", None, f"keep conversations: {'default' if v is None else v} in your settings (was {was})")
+    out(keep_said(keep_parts() or {"yours": v, "managed": p["managed"]}) + f" Your settings had {was}"
+        + (f"; the file before is kept as {tilde(backup)}" if backup else "") + ".")
+    return 0
+
+
 def cmd_start_limit(args):
     """The % used a start may begin under (memory.LIMITS), or default; no value: says which."""
     if args.value is None:
@@ -1882,6 +2107,11 @@ def main(argv=None):
     a = sub.add_parser("start-limit")
     a.add_argument("value", nargs="?")
     a.set_defaults(f=cmd_start_limit)
+    a = sub.add_parser("retention")
+    a.add_argument("days", nargs="?")
+    a.add_argument("--yes", action="store_true")
+    a.add_argument("--dry-run", action="store_true")
+    a.set_defaults(f=cmd_retention)
     a = sub.add_parser("boot")
     a.add_argument("--wait", type=int, default=3600, help="give up on memory after this many seconds")
     a.add_argument("--net-wait", type=int, default=120, help="wait this long for claude.ai before the first start")
