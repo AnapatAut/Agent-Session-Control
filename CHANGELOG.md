@@ -11,6 +11,21 @@ Each version's **Upgrading** says what to do beyond installing it. Each version 
 (`vX.Y.Z`) and a GitHub Release with the same notes; install one from its source archive, as the
 README's Updating says.
 
+## v1.8.1 — 2026-12-02 — `/rename` no longer left in a busy claude's prompt
+
+### Fixed
+- **What asctl types into a claude is no longer left in its prompt when that claude goes busy.**
+  A start with remote control sends `/rename` once claude is idle. A claude that had just resumed
+  a large conversation could go busy at that moment and take the Backspaces that remove the
+  command only after asctl had stopped looking: `/rename <name>` stayed typed in its prompt. Claude
+  now counts as no longer idle only after two looks at its session file 0.3 s apart (one read
+  while Claude Code writes it is not a change), and asctl waits up to 15 s for its Backspaces to
+  empty the prompt. As before, it removes only its own text, and only when nobody else typed.
+
+### Upgrading
+Install the release as usual. Users keep their favorites, settings and event log, and run nothing
+(this release changes no unit); a running dashboard moves to it by itself.
+
 ## v1.8.0 — 2026-12-01 — The app named after the machine; `show_user`
 
 ### New
