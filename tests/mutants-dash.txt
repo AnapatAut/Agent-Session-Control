@@ -66,7 +66,7 @@ asc/dash.py %%%             _private(d, os.stat(d)) %%%             pass %%% das
 asc/dash.py %%%             d = os.path.dirname(os.path.realpath(p)) %%%             d = os.path.dirname(p) %%% and a symlinked config in a folder others can write %%% config
 asc/icons.py %%% os.O_NOFOLLOW, 0o600), "wb") %%% os.O_NOFOLLOW, 0o644), "wb") %%% icons cached 0600 in a 0700 folder, the same bytes served %%% pwa
 asc/dash.py %%%             if self.command in ("GET", "HEAD") and self._path() == "/": %%%             if True: %%% the API refused: plain JSON 403 %%% socket
-asc/live.py %%%                 if pss is None and line.startswith("Pss:"): %%%                 if pss is None and line.startswith("Rss:"): %%% state: memory is PSS (shared pages split), under the tree's RSS %%% actions_fav
+asc/live.py %%%                 if pss is None and line.startswith("Pss:"): %%%                 if pss is None and line.startswith("Rss:"): %%% your process's fair share of memory and of swap (Pss, SwapPss); smaps_rollup unreadable or half read: its RSS and its status' VmSwap; gone: 0 %%% state
 asc/cli.py %%%             if path in _modes and _modes[path][0] == key: %%%             if path in _modes: %%% state: the mode claude switched to (the transcript read again when it changes) %%% actions_fav
 asc/dash.py %%%     if not isinstance(b, dict) or b.get("done") is not False or b.get("boot") != memory.boot_id(): %%%     if not isinstance(b, dict) or b.get("done") is not False: %%% a boot.json from an earlier boot: none shown %%% notices
 asc/dash.py %%%     if not flock_held(os.path.join(d, "boot.lock")): %%%     if False: %%% boot.lock not held: no boot shown (one that was killed) %%% notices
