@@ -153,6 +153,17 @@ session `NAME-ID` in its folder, the conversation resumed) and off (claude gets 
 its tmux session closes). Python 3 standard library only. A conversation is resumed
 (`--resume`) only once claude has written its transcript, at its first message; before that it
 starts again as new on the same session id (`--session-id`), as `--resume` would find nothing.
+Once asctl has seen a favorite's transcript (at a start, at `asctl fav`, or the watcher's next run),
+a transcript that is gone means the conversation was deleted (Claude Code's cleanup deletes one not
+used for `cleanupPeriodDays`, 30 days by default, or a person did): a start is then refused,
+saying so, rather than starting a new empty conversation in its place. `asctl list` shows
+"(conversation deleted)"; `asctl on ID --new` starts a new conversation under the same name, and
+`asctl forget ID` removes the favorite. Nothing is forgotten on its own. Before that, asctl says
+the earliest date Claude Code can delete it (its transcript's last write + the period: the largest
+`cleanupPeriodDays` of `~/.claude/settings.json` and the machine's managed settings, else 30; a
+project's own settings can only make it longer, and a settings file asctl cannot read, or a value
+Claude Code refuses, gives no date): `asctl list` from 7 days before; a message in the
+conversation starts the period again.
 A claude that ends at once is said in seconds, with its exit code (on stderr: the page shows it).
 
 ```bash
@@ -181,7 +192,8 @@ asctl off 0421              # refuses while claude works or another pane runs so
 asctl on 0421               # tmux session das-0421, claude --resume <id> --name das-0421
                             # (refused over the start limit, 80% memory used unless `asctl
                             # start-limit` sets 60 to 85, or if it would leave under 15%
-                            # available; --force-memory starts it anyway)
+                            # available; --force-memory starts it anyway). --new: a favorite
+                            # whose conversation Claude Code deleted starts a new one
 asctl mode 0421 manual      # its own permission mode: auto (default), manual, skip. A start follows
                             # the mode the conversation last ran in, whichever it is (its transcript;
                             # a shift+tab change carries over); this one only when none is found
@@ -350,8 +362,11 @@ processes, shared pages split, so the figures add up); a tap opens a session's s
 same icon as by the sheet's Resurrect, amber while off, as a reboot brings back only favorites
 that were on), permissions, rename and forget,
 what claude itself last reported, how long
-its conversation is (past 100,000 lines Claude Code stops sending it to claude.ai) and its
-history (its last 200 events, by day, repeats folded). While asctl's own On, Off, restart or
+its conversation is (past 100,000 lines Claude Code stops sending it to claude.ai), the date
+Claude Code's cleanup can delete it, and its history (its last 200 events, by day, repeats
+folded). From 7 days before that date its row has an amber tag ("deleted in 5 d") and its sheet
+says why; once deleted, a red tag ("conversation deleted"), On cannot be pressed, and its sheet
+offers Start a new conversation (asked first: `asctl on ID --new`) beside Forget. While asctl's own On, Off, restart or
 Trust folder runs on a favorite (from any page, the command line, boot or the watcher), its row
 says Starting…, Stopping… or Restarting…, never needs attention, and its sheet's controls wait:
 the action writes a marker (`mark/ID` in its state folder) once nothing can refuse it, which

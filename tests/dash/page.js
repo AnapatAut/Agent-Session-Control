@@ -17,6 +17,7 @@ try { vm.runInContext(fs.readFileSync(path.join(process.argv[2], "asc/web/app.js
 const run = (code) => vm.runInContext(code, ctx);
 let fail = 0;
 const later = [];  // checks whose code gives a promise (act): judged once it settles, at the end
+ctx.LATER = later;  // for a check that stubs ask and act: it waits for the others first
 const check = (name, code) => {
   let got;
   try { got = run(code); } catch (e) { got = e; }
@@ -267,6 +268,22 @@ check("New claude.ai session: only while its remote control is live; asks first,
       && asked[2].text.includes("a new session named My chat.")
       && JSON.stringify(sent) === '[{"action":"rc_renew","id":"0009","tmux":"d-0009"}]' || JSON.stringify([asked, sent]);
   } finally { ask = keep.ask; act = keep.act; }
+})()`);
+check("Claude Code's cleanup on a row: deleted: a red tag; from 7 days before: an amber one with the days left (none left: soon); earlier, or no period known: none", `(() => {
+  const d = document, k = S.keep, mk = (tag) => ({ tag, textContent: "", className: "", title: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, addEventListener() {} });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  const now = Math.floor(Date.now() / 1000), all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  try {
+    S.keep = { days: 90, where: "your settings" };
+    const tags = (x) => { const id = "07" + String(Math.random()).slice(2, 4); const r = all(favRow(Object.assign({ id4: id, state: "off", name: "c", cwd: "${HOME}/c" }, x)));
+      rows.delete("fav:" + id); used.delete("fav:" + id);
+      return r.filter((y) => /^tag (bad|wait)$/.test(y.className)).map((y) => [y.className, y.textContent, y.title === (y.className === "tag bad" ? GONE : soonText(Object.assign({ gone: false }, x)))]); };
+    const got = [tags({ gone: true }), tags({ delete_at: now + 5 * 86400 - 100 }), tags({ delete_at: now + 7 * 86400 + 100 }), tags({ delete_at: now - 100 })];
+    S.keep = null; got.push(tags({ delete_at: now + 86400 }));
+    const want = [[["tag bad", "conversation deleted", true]], [["tag wait", "deleted in 5 d", true]], [], [["tag wait", "deleted soon", true]], []];
+    return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got);
+  } finally { document = d; S.keep = k; }
 })()`);
 check("Restart in tmux of a Duplicate: a copy busy: a warning naming it, no button; all idle: the button", `(() => {
   const ref = { id: "0009", tmux: "d-0009" };
@@ -776,4 +793,44 @@ check("settings sheet: the auto-restart switch follows the state, off while its 
   S = { settings: { auto_restart: true } }; syncSettings(); const c = b.getAttribute("aria-checked") === "true" && b.disabled === false;
   pending.add("auto_restart"); syncSettings(); return a && c && b.disabled === true;`));
 check("settings sheet: drawn once; a redraw keeps the same slider", rig(`renderSheet(); return $("lim") === lim;`));
+// Last, and only once every other check has settled: it stubs ask and act, which they use too.
+check("Claude Code's cleanup in a sheet: deleted: On not pressable, why in red with Start a new conversation, which asks, then on with new; from 7 days before: why and the date in amber; its date always, its Status says deleted", `(async () => {
+  await Promise.allSettled(LATER.slice());
+  const d = document, k = S.keep, keep = { ask, act }, asked = [], sent = [], all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { this.on = f; } });
+  const now = Math.floor(Date.now() / 1000), at = now + 5 * 86400 - 100;
+  const e = { id4: "0014", name: "g", tmux: "g-0014", cwd: "${HOME}/g", state: "off", last_off: now - 3600, rc: false, resurrect: false };
+  let gone, soon, dflt, later;
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  try {
+    S.keep = { days: 90, where: "your settings" };
+    gone = favSheet(Object.assign({}, e, { gone: true })).flatMap(all);
+    soon = favSheet(Object.assign({}, e, { delete_at: at })).flatMap(all);
+    later = favSheet(Object.assign({}, e, { delete_at: now + 20 * 86400 })).flatMap(all);
+    S.keep = { days: 30, where: "the default" };
+    dflt = favSheet(Object.assign({}, e, { delete_at: at })).flatMap(all);
+  } finally { document = d; S.keep = k; }
+  const pw = (xs) => xs.find((y) => y.tag === "button" && y.className.split(" ").includes("pw"));
+  const box = gone.find((y) => y.className === "warn bad"), b = box.kids.find((y) => y.tag === "button");
+  const dd = (xs, key) => (xs.find((y) => y.dataset.k === key) || {}).textContent;
+  const warn = (xs) => xs.filter((y) => /^warn/.test(y.className)).map((y) => y.className + ": " + y.textContent);
+  const day = (t) => new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
+  const said = "Claude Code can delete this conversation from " + day(at) + " (in 5 days): it was last written " + day(at - 90 * 86400)
+    + ", and transcripts are kept 90 days (cleanupPeriodDays in your settings). A message in it starts the 90 days again.";
+  const said30 = "Claude Code can delete this conversation from " + day(at) + " (in 5 days): it was last written " + day(at - 30 * 86400)
+    + ", and transcripts are kept 30 days (Claude Code's default; cleanupPeriodDays sets it). A message in it starts the 30 days again.";
+  let yes = false;
+  try {
+    ask = async (o) => { asked.push(o); return yes; }; act = async (x) => { sent.push(x); return { ok: true }; };
+    await b.on(); yes = true; await b.on();
+  } finally { ask = keep.ask; act = keep.act; }
+  const got = [pw(gone).disabled, pw(gone).title, box.textContent, b.textContent, pw(soon).disabled, asked.length, asked[0].title, asked[0].ok, asked[0].text,
+    JSON.stringify(sent), dd(gone, "Status"), dd(gone, "Can be deleted") === undefined, warn(soon), dd(soon, "Can be deleted"), warn(dflt), warn(later), dd(later, "Can be deleted")];
+  const want = [true, "Its conversation is gone: start a new one, or forget it", GONE, "Start a new conversation", false, 2, "Start a new conversation in g-0014?", "Start new",
+    "The old conversation cannot be brought back. Its name, folder, rc and resurrect stay; claude starts empty on the same session id (asctl on 0014 --new).",
+    '[{"action":"on","new":true,"id":"0014","tmux":"g-0014"}]', "Off · conversation deleted", true, ["warn: " + said], "from " + day(at) + " (at the earliest)",
+    ["warn: " + said30], [], "from " + day(now + 20 * 86400) + " (at the earliest)"];
+  return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got) + " != " + JSON.stringify(want);
+})()`);
 Promise.all(later).then(() => process.exit(fail ? 1 : 0));

@@ -452,7 +452,7 @@ def _snapshot(tmux_error=""):
         s["task"] = live.claude_tasks(s, kids) if s["status"] in ("idle", "shell") else ""
     shown = lambda s: ("busy", None) if s["task"] else (s["status"], s["status_at"])  # status, since
     favs, fav_sids, fav_tmux = [], set(), set()
-    lens = past.lengths(registry.state_dir())
+    lens, keep = past.lengths(registry.state_dir()), cli.keep_days()
     for e in sorted(data["entries"].values(), key=lambda e: e["tmux"]):
         st, s = ("unknown", None) if tmux_error else cli.state_of(e, lv, up)
         if s and count.get(s["session_id"], 0) > 1:
@@ -494,6 +494,10 @@ def _snapshot(tmux_error=""):
             # its conversation's length as the watcher last counted it (None until then)
             "conv_lines": lens.get(e.get("session_id"), {}).get("lines"),
             "conv_bytes": lens.get(e.get("session_id"), {}).get("bytes"),
+            # its conversation deleted by Claude Code's cleanup (a start refused), else the earliest
+            # time it may be (None: no transcript, or the period not known)
+            "gone": cli.conversation_gone(e),
+            "delete_at": None if cli.conversation_gone(e) else cli.delete_from(e, keep),
         })
     # a claude with a made-up name (folder-NN) goes by its conversation's title, as the Claude apps list it
     active = [{"pid": s["pid"], "session_id": s["session_id"], "claude_name": s["name"], "cwd": s["cwd"],
@@ -512,6 +516,8 @@ def _snapshot(tmux_error=""):
             "favorites": favs, "active": active, "unknown_files": unknown,
             "boot": boot_status(), "watch_at": watch_at(), "setup": set_up(), "linger": setup.linger_on(), "events_v": events_version(),
             "version": VERSION,
+            # Claude Code's cleanupPeriodDays as asctl knows it (cli.keep_days; None: not known)
+            "keep": {"days": keep[0], "where": keep[1]} if keep else None,
             "settings": {"auto_restart": settings.get("auto_restart") is True,
                          "start_limit": memory.start_limit(settings)},
             "on": sum(1 for f in favs if f["state"] == "on")}, fav_sids | {s["session_id"] for s in seen}
@@ -567,7 +573,8 @@ def action_argv(a):
     ref = e["tmux"]
     if kind == "on":
         # Past the memory gate only from a manual On the user confirmed (never automatic).
-        return ["on", ref] + (["--force-memory"] if a.get("force_memory") is True else [])
+        return (["on", ref] + (["--force-memory"] if a.get("force_memory") is True else [])
+                + (["--new"] if a.get("new") is True else []))  # its conversation gone: a new one
     if kind == "off":
         return ["off", ref] + (["--force"] if a.get("force") is True else [])
     if kind == "forget":

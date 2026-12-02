@@ -32,7 +32,9 @@ Each run, one at a time (watch.lock; a run that finds another still going does n
     session is that one pane, still the shell asctl-wrap left (the PID in the exit record),
     running nothing, not scrolled back and with no one typing in the last 2 min (cli.pane_free,
     checked again just before), and no other restart in this run.
- 6. the length of each favorite's conversation counted on (asc/past.py, lengths.json).
+ 6. the length of each favorite's conversation counted on (asc/past.py, lengths.json); each one
+    whose transcript is there marked (transcript_seen: its session id), so that a start can tell a
+    conversation Claude Code's cleanup deleted from one that never had a message (cli.conversation_gone).
 watch.json keeps what a run tells the next, and "at", when the last run began (the dashboard
 warns when that is old: the timer stopped). Every entry is handled under its own lock, taken
 without waiting: one that an asctl action holds is left to the next run. An error with one entry
@@ -172,10 +174,18 @@ def _settle(st, e, up):
 
 
 def _lengths(d):
-    """Count on the favorites' conversation lengths: last, as it reads the most; an error only
-    makes the count late (nothing else depends on it)."""
+    """Count on the favorites' conversation lengths, and mark each one whose transcript is there:
+    last, as it reads the most; an error only makes the count and the marks late."""
     try:
-        past.update_lengths([e.get("session_id") for e in registry.load()["entries"].values()], d)
+        found = past.update_lengths([e.get("session_id") for e in registry.load()["entries"].values()], d)
+        seen = {i for i, e in registry.load()["entries"].items() if e.get("session_id") in found
+                and e.get("transcript_seen") != e["session_id"]}
+        if seen:  # the registry written only when one is new
+            with registry.changing() as data:
+                for i in seen:
+                    x = data["entries"].get(i)
+                    if x and x.get("session_id") in found:
+                        x["transcript_seen"] = x["session_id"]
     except Exception as x:
         print(f"asctl watch: conversation lengths not counted ({type(x).__name__}: {x})", file=sys.stderr)
 

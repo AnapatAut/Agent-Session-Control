@@ -38,6 +38,7 @@ export ASC_PRESSURE="$T/pressure" ASC_VMSTAT="$T/vmstat"
 export ASC_SYSTEMCTL="$REPO/tests/asc/bin/systemctl"
 # Setup turns linger on with a fake loginctl (never the real one), in a linger folder of the run's.
 export ASC_LOGINCTL="$REPO/tests/asc/bin/loginctl" ASC_LINGER_DIR="$T/linger"
+export ASC_CLAUDE_MANAGED="$T/managed"  # Claude Code's managed settings: a folder of the run's, not the machine's
 vm 0 0 0 0
 tm() { tmux -L "$ASC_TMUX_SOCKET" -f /dev/null "$@"; }
 . "$REPO/tests/reap.sh"
@@ -530,6 +531,91 @@ arg=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc impor
 asctl note "$id2" "talks to the API" >/dev/null && [ "$(jqe ".entries[\"$id2\"].note")" = "talks to the API" ] && ok "note" || bad "note" "note failed"
 asctl note "$id2" "$(head -c 501 /dev/zero | tr '\0' x)" >/dev/null 2>&1 && bad "a note over 500 characters refused" "a note over 500 characters accepted" || ok "a note over 500 characters refused"
 asctl note "$id2" -- "-starts with a dash" >/dev/null && ok "a note may start with -" || bad "a note may start with -" "a note starting with - refused"
+}
+
+# A favorite whose conversation Claude Code's cleanup deleted (its transcript gone after asctl saw
+# it): a start refused and said, not a new empty conversation in its place; asctl list says so;
+# on --new starts a new one; boot refuses it too; the watcher marks a transcript it finds.
+case_gone() {
+server_up
+SG=22222222-3333-4444-8555-000000000041
+printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$W" "$SG" > "$(tnew "$SG" "$W")"
+asctl fav "$SG" --name gone >/dev/null || stop "a favorite whose conversation goes"
+idg=$(jq -r --arg s "$SG" '.entries[] | select(.session_id == $s) | .id4' "$REG")
+echo "== a conversation deleted by Claude Code's cleanup"
+[ "$(jqe ".entries[\"$idg\"].transcript_seen")" = "$SG" ] && ok "fav: a conversation with a transcript is marked seen" || bad "fav: a conversation with a transcript is marked seen" "seen: $(jqe ".entries[\"$idg\"].transcript_seen")"
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import registry
+with registry.changing() as d: d["entries"][sys.argv[2]].pop("transcript_seen")' "$REPO" "$idg"
+asctl on "$idg" >/dev/null && lastargs | seen -- "--resume $SG " && [ "$(jqe ".entries[\"$idg\"].transcript_seen")" = "$SG" ] \
+	&& ok "on, resumed: marked seen" || bad "on, resumed: marked seen" "on: $(lastargs) / seen $(jqe ".entries[\"$idg\"].transcript_seen")"
+asctl off "$idg" --force >/dev/null
+rm -f "$(tfile "$SG")"; n0=$(grep -c ' args=' "$HOME/claude-args.log")
+asctl list | seen "^$idg  gone-$idg .*off (conversation deleted)" && ok "list: (conversation deleted)" || bad "list: (conversation deleted)" "list: $(asctl list | grep "$idg")"
+out=$(errof on "$idg")
+seen -F "asctl: its conversation is gone: Claude Code no longer has its transcript (its cleanup deletes one not used for cleanupPeriodDays, 30 by default; or it was deleted by hand). asctl on $idg --new starts a new conversation under the same name; asctl forget $idg removes it" <<<"$out" \
+	&& [ "$(grep -c ' args=' "$HOME/claude-args.log")" = "$n0" ] && ! tm has-session -t "=gone-$idg" 2>/dev/null && [ "$(jqe ".entries[\"$idg\"].want_on")" = false ] \
+	&& ok "on, its conversation gone: refused, said, nothing started, still off" || bad "on, its conversation gone: refused, said, nothing started, still off" "on: $out"
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import boot, registry
+with registry.changing() as d: d["entries"][sys.argv[2]].update(resurrect=True, want_on=True)
+assert boot._start(registry.find(registry.load(), sys.argv[2]), []) is None' "$REPO" "$idg" \
+	&& last refused | jq -e '.text | startswith("boot: its conversation is gone")' >/dev/null && [ "$(grep -c ' args=' "$HOME/claude-args.log")" = "$n0" ] \
+	&& ok "boot: refused, logged, nothing started" || bad "boot: refused, logged, nothing started" "boot: $(last refused)"
+asctl on "$idg" --new >/dev/null && lastargs | seen -- "--session-id $SG " && jq -e --arg i "$idg" '.entries[$i] | has("transcript_seen") | not' "$REG" >/dev/null \
+	&& ! asctl list | seen 'conversation deleted' && ok "on --new: a new conversation on its id (--session-id), no longer marked" || bad "on --new: a new conversation on its id (--session-id), no longer marked" "--new: $(lastargs) / $(jq -c --arg i "$idg" '.entries[$i]' "$REG")"
+asctl off "$idg" --force >/dev/null
+errof on "$idg" --new | seen -F "asctl: --new is only for a favorite whose conversation is gone, and this one's is not (asctl on $idg)" \
+	&& ok "on --new, the conversation not gone: refused" || bad "on --new, the conversation not gone: refused" "--new again: $(errof on "$idg" --new)"
+printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$W" "$SG" > "$(tnew "$SG" "$W")"
+watch >/dev/null 2>&1; [ "$(jqe ".entries[\"$idg\"].transcript_seen")" = "$SG" ] && ok "the watcher marks a transcript it finds" || bad "the watcher marks a transcript it finds" "seen: $(jqe ".entries[\"$idg\"].transcript_seen")"
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import cli
+S = sys.argv[2]; N = "22222222-3333-4444-8555-0000000000ff"
+assert not cli.conversation_gone({}) and not cli.conversation_gone({"session_id": N})
+assert not cli.conversation_gone({"session_id": N, "transcript_seen": S}) and cli.conversation_gone({"session_id": N, "transcript_seen": N})
+assert not cli.conversation_gone({"session_id": S, "transcript_seen": S})' "$REPO" "$SG" \
+	&& ok "gone: only the session id seen, with no transcript now (none seen, another id seen, or one there: not)" || bad "gone: only the session id seen, with no transcript now (none seen, another id seen, or one there: not)" "conversation_gone"
+echo "== before Claude Code's cleanup: cleanupPeriodDays, the earliest date"
+python3 -I - "$REPO" "$T/managed" <<'PY' && ok "cleanupPeriodDays: none set: 30; yours or the managed one (managed-settings.json, managed-settings.d), the largest; one unreadable or that Claude Code refuses (0, a string, 90.5, true, not an object, not JSON): not known" || bad "cleanupPeriodDays: none set: 30; yours or the managed one (managed-settings.json, managed-settings.d), the largest; one unreadable or that Claude Code refuses (0, a string, 90.5, true, not an object, not JSON): not known" "keep_days"
+import json, os, sys
+sys.path.insert(0, sys.argv[1]); from asc import cli
+M, U = sys.argv[2], os.path.expanduser("~/.claude/settings.json")
+MS, D = os.path.join(M, "managed-settings.json"), os.path.join(M, "managed-settings.d", "50-x.json")
+def put(p, x):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f: f.write(x if isinstance(x, str) else json.dumps(x))
+def rm(*ps):
+    for p in ps:
+        if os.path.exists(p): os.remove(p)
+had = open(U).read() if os.path.exists(U) else None
+try:
+    rm(U, MS, D)
+    assert cli.keep_days() == (30, "the default")
+    put(U, {"theme": "dark"}); assert cli.keep_days() == (30, "the default")
+    put(U, {"cleanupPeriodDays": 90}); assert cli.keep_days() == (90, "your settings")
+    put(MS, {"cleanupPeriodDays": 120}); assert cli.keep_days() == (120, "managed settings")
+    put(MS, {"cleanupPeriodDays": 60}); assert cli.keep_days() == (90, "your settings")
+    put(D, {"cleanupPeriodDays": 200}); assert cli.keep_days() == (200, "managed settings")
+    rm(D, MS)
+    for x in ({"cleanupPeriodDays": 0}, {"cleanupPeriodDays": "90"}, {"cleanupPeriodDays": 90.5}, {"cleanupPeriodDays": True}, [1], "{not json"):
+        put(U, x); assert cli.keep_days() is None, x
+    put(U, {"cleanupPeriodDays": 90}); put(D, "{not json"); assert cli.keep_days() is None
+finally:
+    rm(D, MS)
+    if had is None: rm(U)
+    else: put(U, had)
+PY
+tg=$(tfile "$SG"); touch -d '85 days ago' "$tg"
+python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from asc import cli, registry
+e = registry.find(registry.load(), sys.argv[2]); m = int(os.stat(sys.argv[3]).st_mtime)
+assert cli.delete_from(e, (90, "x")) == m + 90 * 86400 and cli.delete_from(e, None) is None
+assert cli.delete_from(dict(e, session_id="22222222-3333-4444-8555-0000000000ff"), (90, "x")) is None' "$REPO" "$idg" "$tg" \
+	&& ok "the earliest deletion: its transcript's last write + the period; none with no transcript, or no period known" || bad "the earliest deletion: its transcript's last write + the period; none with no transcript, or no period known" "delete_from"
+mkdir -p "$HOME/.claude"; echo '{"cleanupPeriodDays": 90}' > "$HOME/.claude/settings.json"
+at=$(date -d "@$(( $(stat -c %Y "$tg") + 90 * 86400 ))" '+%-d %b')
+l85=$(asctl list | grep "^$idg "); touch -d '80 days ago' "$tg"; l80=$(asctl list | grep "^$idg ")
+seen -F "off (Claude Code can delete its conversation from $at)" <<<"$l85" && ! seen 'can delete' <<<"$l80" \
+	&& ok "list: from 7 days before, the date Claude Code can delete its conversation; not before" || bad "list: from 7 days before, the date Claude Code can delete its conversation; not before" "list: $l85 / $l80"
+rm -f "$HOME/.claude/settings.json"
+asctl forget "$idg" >/dev/null
 }
 
 # asctl new: a new favorite in a folder pasted by path, started as new (no transcript yet); its
@@ -2849,7 +2935,7 @@ rm -f "$HOME/fake-title-silent"
 asctl off "$im" --force >/dev/null; asctl forget "$im" >/dev/null; rm -f "$(tfile "$MK")"; rm -rf "${SD:?}/rc/$im"
 }
 
-run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks
+run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone
 
 echo "asc: $pass passed, $fail failed"
 [ "$fail" = 0 ]

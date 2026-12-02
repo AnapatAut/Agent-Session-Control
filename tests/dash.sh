@@ -21,6 +21,7 @@ mem() { printf 'MemTotal: %s kB\nMemAvailable: %s kB\nSwapTotal: %s kB\nSwapFree
 export ASC_MEMINFO="$T/meminfo"
 export ASC_SYSTEMCTL="$REPO/tests/asc/bin/systemctl"  # never the real one (On with no server)
 export ASC_LINGER_DIR="$T/linger"  # linger as the state says it: a folder of the run's, not the machine's
+export ASC_CLAUDE_MANAGED="$T/managed"  # Claude Code's managed settings: a folder of the run's, not the machine's
 mem 32000000 16000000
 export PATH="$REPO/tests/dash/bin:$PATH"  # a fake tailscale (the operator setting) and ip (fixed addresses)
 tm() { tmux -L "$ASC_TMUX_SOCKET" -f /dev/null "$@"; }
@@ -1166,6 +1167,28 @@ oddlen '"size": 2048, "lines": "12", "seen": 2048' && ok "odd lengths: lines as 
 oddlen '"size": 2048, "lines": -12, "seen": 2048' && ok "odd lengths: lines below 0, none shown" || bad "odd lengths: lines below 0, none shown"
 oddlen '"size": "2048", "lines": 12, "seen": "2048"' && ok "odd lengths: size and seen as strings, none shown" || bad "odd lengths: size and seen as strings, none shown"
 rm -f "$SD/lengths.json"
+echo "== Claude Code's cleanup: the earliest date, a conversation deleted, a new one from the page"
+ttr="$HOME/.claude/projects/-w/$sid3.jsonl"; mkdir -p "${ttr%/*}" "$HOME/.claude"
+printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$W" "$sid3" > "$ttr"; touch -d '85 days ago' "$ttr"
+echo '{"cleanupPeriodDays": 90}' > "$HOME/.claude/settings.json"
+state | jq -e --arg i "$id3" --argjson at "$(( $(stat -c %Y "$ttr") + 90 * 86400 ))" '.keep == {"days": 90, "where": "your settings"} and (.favorites[] | select(.id4 == $i) | .delete_at == $at and .gone == false)' >/dev/null \
+	&& ok "state: cleanupPeriodDays and where it is set; a favorite's earliest deletion (its transcript's last write + 90 days)" || bad "state: cleanupPeriodDays and where it is set; a favorite's earliest deletion (its transcript's last write + 90 days)" "state: $(state | jq -c --arg i "$id3" '[.keep, (.favorites[] | select(.id4 == $i) | [.delete_at, .gone])]')"
+echo '{"cleanupPeriodDays": 0}' > "$HOME/.claude/settings.json"
+state | jq -e --arg i "$id3" '.keep == null and (.favorites[] | select(.id4 == $i) | .delete_at == null)' >/dev/null \
+	&& ok "state: a period Claude Code refuses (0): not known, no date" || bad "state: a period Claude Code refuses (0): not known, no date" "state: $(state | jq -c '.keep')"
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import registry
+with registry.changing() as d: d["entries"][sys.argv[2]]["transcript_seen"] = d["entries"][sys.argv[2]]["session_id"]' "$REPO" "$id3"
+rm -f "$ttr"
+state | jq -e --arg i "$id3" '.favorites[] | select(.id4 == $i) | .gone == true and .delete_at == null' >/dev/null \
+	&& ok "state: its conversation deleted (seen, its transcript gone)" || bad "state: its conversation deleted (seen, its transcript gone)" "state: $(state | jq -c --arg i "$id3" '.favorites[] | select(.id4 == $i) | [.gone, .delete_at]')"
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import dash
+for n in (True, "yes", None):
+    print(" ".join(dash.action_argv({"action": "on", "id": sys.argv[2], "tmux": "trio-" + sys.argv[2], "new": n})))' "$REPO" "$id3" \
+	| tr '\n' '|' | seen -xF "on trio-$id3 --new|on trio-$id3|on trio-$id3|" && ok "on from the page: --new only when it asks (new: true)" || bad "on from the page: --new only when it asks (new: true)" "argv not as expected"
+out=$(post '{"action":"on","new":true,"id":"'"$id3"'","tmux":"trio-'"$id3"'"}')
+[ "$(tail -1 <<<"$out")" = 200 ] && claude_in "trio-$id3" >/dev/null && state | jq -e --arg i "$id3" '.favorites[] | select(.id4 == $i) | .gone == false' >/dev/null \
+	&& ok "Start a new conversation from the page: on, no longer deleted" || bad "Start a new conversation from the page: on, no longer deleted" "page --new: $out"
+trio_off; rm -f "$HOME/.claude/settings.json"
 }
 
 case_prefix() {

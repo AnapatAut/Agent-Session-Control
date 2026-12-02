@@ -244,6 +244,26 @@ const MODE = { auto: "Auto", manual: "Manual", default: "Manual", acceptEdits: "
 const MODE_TAG = { manual: "asks first", default: "asks first", acceptEdits: "accept edits", dontAsk: "don't ask",
                    plan: "plan" };  // skip has no tag either (not on the main list)
 
+// Claude Code's cleanup (asc/cli.py keep_days): a favorite whose conversation it deleted (gone: a
+// start is refused, a new one asked for), and the warning from WARN_DAYS before it may
+const WARN_DAYS = 7;
+const GONE = "Its conversation is gone: Claude Code deleted its transcript (its cleanup deletes one not used for " +
+  "cleanupPeriodDays, 30 days by default). Turning it on would start an empty one.";
+function dayMonth(ts) { return new Date(ts * 1000).toLocaleDateString([], { day: "numeric", month: "short" }); }
+// days left before Claude Code may delete its conversation (0: any time now); null outside the warning
+function deleteSoon(e) {
+  if (e.gone || typeof e.delete_at !== "number" || !S.keep) return null;
+  const left = e.delete_at - Date.now() / 1000;
+  return left < WARN_DAYS * 86400 ? Math.max(0, Math.ceil(left / 86400)) : null;
+}
+function soonText(e) {
+  const k = S.keep, n = deleteSoon(e);
+  const src = k.where === "the default" ? "Claude Code's default; cleanupPeriodDays sets it" : "cleanupPeriodDays in " + k.where;
+  return `Claude Code can delete this conversation from ${dayMonth(e.delete_at)} (${n ? "in " + n + (n === 1 ? " day" : " days") : "any time now"}): ` +
+    `it was last written ${dayMonth(e.delete_at - k.days * 86400)}, and transcripts are kept ${k.days} days (${src}). ` +
+    `A message in it starts the ${k.days} days again.`;
+}
+
 function favRow(e) {
   const l = look(e);
   const meta = [el("span", l.label, "st " + (l.dot || ""))];
@@ -259,6 +279,9 @@ function favRow(e) {
   }
   const m = MODE_TAG[isOn(e) ? e.mode_used : e.mode_next];  // auto has no tag
   if (m) meta.push(tag(m));
+  const n = deleteSoon(e);
+  if (e.gone) { const t = tag("conversation deleted", "bad"); t.title = GONE; meta.push(t); }
+  else if (n !== null) { const t = tag(n ? `deleted in ${n} d` : "deleted soon", "wait"); t.title = soonText(e); meta.push(t); }
   return rowEl("fav:" + e.id4, () => openSheet("fav", e.id4), l.dot, e.name, e.id4, tilde(e.cwd), meta, l.why || l.hint,
                l.whyCls || (l.dot === "wait" ? "wait" : ""));
 }
@@ -909,14 +932,21 @@ function favSheet(e) {
     } else {
       await act({ action: "on", ...ref });
     }
-  }, wait || unknown || dup || (o && !(bg && !o.busy)));
+  }, wait || unknown || dup || (o && !(bg && !o.busy)) || (!up && e.gone));
   pwb.append(powerIcon());
   pwb.setAttribute("aria-label", unknown ? "Unknown: tmux did not answer" : up ? "On: turn it off" : "Off: turn it on");
   pwb.title = unknown ? "tmux did not answer: whether it runs is not known"
+    : !up && e.gone ? "Its conversation is gone: start a new one, or forget it"
     : dup ? "Two or more claudes hold its conversation: restart it in tmux, or end them where they run"
     : o && !(bg && !o.busy) ? "Runs outside its tmux session: restart it in tmux, or end it there" : up ? "Turn off" : "Turn on";
   out.push(kids(el("div", null, "btns"), pwb, rcb));  // the power button tells on or off
   if (l.why || l.sheetWhy) out.push(el("div", l.why || l.sheetWhy, "warn " + (l.dot === "bad" ? "bad" : "")));
+  if (!up && e.gone) out.push(kids(el("div", GONE, "warn bad"), btn("Start a new conversation", "", async () => {
+    if (!await ask({ title: `Start a new conversation in ${e.tmux}?`, ok: "Start new",
+      text: `The old conversation cannot be brought back. Its name, folder, rc and resurrect stay; claude starts empty on the same session id (asctl on ${e.id4} --new).` })) return;
+    await act({ action: "on", new: true, ...ref });
+  }, wait)));
+  else if (deleteSoon(e) !== null) out.push(el("div", soonText(e), "warn"));
   if (trust) out.push(kids(el("div", null, "acts"), btn("Trust folder", "danger", () => trustFolder(e), wait)));
   if (o && o.busy) out.push(el("div", "Restart in tmux once it is idle: " + o.busy.replace(/^its claude is /, "it is ") + ".", "warn"));
   if (o && !o.busy) out.push(kids(el("div", null, "acts"), btn("Restart in tmux", "p", async () => {
@@ -939,8 +969,9 @@ function favSheet(e) {
       sw(e.resurrect, "Resurrect", () => act({ action: "resurrect", on: !e.resurrect, ...ref }), wait), pulseIcon())));  // a setting: off too
 
   out.push(el("span", "SESSION", "lab"), kv([
-    ["Status", MARK[e.mark] ? l.label : on ? statusText(e) : l.label.replace(/^off since.*/, "Off")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],
+    ["Status", (MARK[e.mark] ? l.label : on ? statusText(e) : l.label.replace(/^off since.*/, "Off")) + (e.gone ? " · conversation deleted" : "")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],
     ["Length", typeof e.conv_lines === "number" ? e.conv_lines.toLocaleString("en") + " lines · " + bytes(e.conv_bytes) : ""],
+    ["Can be deleted", !e.gone && typeof e.delete_at === "number" ? "from " + dayMonth(e.delete_at) + " (at the earliest)" : ""],
     ["Claudes", e.claudes > 1 ? e.claudes : ""],
     ["Last on", full(e.last_on)], ["Last off", full(e.last_off)]]));
   out.push(...historyBlock(e));

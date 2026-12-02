@@ -418,6 +418,73 @@ def has_transcript(sid):
     return any(os.path.isfile(p) for p in glob.glob(pattern))
 
 
+def conversation_gone(e):
+    """True when asctl saw this conversation's transcript (transcript_seen: its session id) and it
+    is no longer there: Claude Code's cleanup deleted it (one not used for cleanupPeriodDays), or a
+    person did. A start would begin a new, empty conversation under its id, so it is refused."""
+    sid = e.get("session_id")
+    return bool(sid) and e.get("transcript_seen") == sid and not has_transcript(sid)
+
+
+# Claude Code's cleanup (read from its own code, 2.1.334): it deletes a transcript once its last
+# write (mtime) is older than cleanupPeriodDays, the largest one of its settings (flag, local,
+# project, user, managed), 30 when none sets it; a settings file it cannot read pauses it.
+KEEP_DEFAULT = 30
+WARN_DAYS = 7  # how long before the earliest deletion its warning shows
+
+
+def keep_days():
+    """How many days Claude Code keeps a transcript after its last write, as asctl can know it:
+    (days, where), the largest cleanupPeriodDays of the user's settings ("your settings") and the
+    machine's managed ones ("managed settings": managed-settings.json, managed-settings.d/*.json),
+    else (30, "the default"). A project's own settings can only make it longer, so a date from it
+    is the earliest. None when one of them cannot be read, or holds a value Claude Code refuses
+    (it then pauses its cleanup): no date said."""
+    managed = os.environ.get("ASC_CLAUDE_MANAGED", "/etc/claude-code")  # isolation: the tests' own folder
+    files = [("your settings", os.path.expanduser("~/.claude/settings.json")),
+             ("managed settings", os.path.join(managed, "managed-settings.json"))]
+    try:
+        files += [("managed settings", p) for p in sorted(glob.glob(os.path.join(glob.escape(managed), "managed-settings.d", "*.json")))]
+    except OSError:
+        return None
+    got = []
+    for where, path in files:
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.loads(f.read(1 << 20))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return None
+        if not isinstance(d, dict):
+            return None
+        v = d.get("cleanupPeriodDays")
+        if v is None:
+            continue
+        if type(v) is not int or v < 1:
+            return None
+        got.append((v, where))
+    return max(got, key=lambda x: x[0]) if got else (KEEP_DEFAULT, "the default")
+
+
+def delete_from(e, keep):
+    """The earliest time (epoch s) Claude Code's cleanup may delete this favorite's conversation: its
+    transcript's last write (the newest copy, when a folder move left two) + keep (keep_days());
+    None with no transcript, or no period known."""
+    sid = e.get("session_id")
+    p = past._transcript(sid, os.path.expanduser("~")) if keep and sid else None
+    try:
+        return int(os.stat(p).st_mtime) + keep[0] * 86400 if p else None
+    except OSError:
+        return None
+
+
+def gone_why(e):
+    return (f"its conversation is gone: Claude Code no longer has its transcript (its cleanup deletes one "
+            f"not used for cleanupPeriodDays, 30 by default; or it was deleted by hand). asctl on "
+            f"{e['id4']} --new starts a new conversation under the same name; asctl forget {e['id4']} removes it")
+
+
 def claude_argv(e, resurrect=False):
     a = [os.environ.get("ASC_CLAUDE", "claude")]  # isolation: no mutant may change this line
     # by its transcript, not by "started": a claude started (or favorited) before its first
@@ -563,10 +630,14 @@ def cmd_list(args):
     data = registry.load()
     if not data["entries"]:
         out("no favorites (asctl live, then asctl fav)")
-    lv = live.live()
+    lv, keep = live.live(), keep_days()
     for e in sorted(data["entries"].values(), key=lambda e: e["tmux"]):
         st = mark_of(e["id4"]) or state_of(e, lv)[0]  # an action of asctl's on it: what it does
         flags = ",".join(f for f, on in (("rc", e.get("rc")), ("resurrect", e.get("resurrect"))) if on) or "-"
+        at = None if conversation_gone(e) else delete_from(e, keep)
+        st += " (conversation deleted)" if conversation_gone(e) else ""
+        if at is not None and at - time.time() < WARN_DAYS * 86400:
+            st += f" (Claude Code can delete its conversation from {time.strftime('%-d %b', time.localtime(at))})"
         out(f"{e['id4']}  {e['tmux']:<24} {st:<34} mode={e.get('mode', 'auto'):<6} {flags:<12} {e['cwd']}")
     return 0
 
@@ -623,6 +694,8 @@ def cmd_fav(args):
             "resurrect": False, "want_on": bool(s), "note": "", "created": t,
             "last_on": t if s else None, "last_off": None,
         }
+        if has_transcript(sid):  # a conversation that had its first message (see conversation_gone)
+            data["entries"][id4]["transcript_seen"] = sid
     say("fav", data["entries"][id4], f"favorited {id4} {tmux} ({cwd})", session=sid)
     return 0
 
@@ -986,7 +1059,7 @@ def _trust(id4):
 def cmd_on(args):
     e = registry.find(registry.load(), args.id)
     with registry.entry_lock(e["id4"]):
-        return _on(e["id4"], args.force_memory)
+        return _on(e["id4"], args.force_memory, fresh=args.new)
 
 
 # systemctl --user start asctl-tmux.service: a second or two, or longer when the user's tmux config
@@ -1018,7 +1091,7 @@ def ensure_server():
 
 
 @marked("starting")
-def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, resurrect=False, new=False, again=None):
+def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, resurrect=False, new=False, again=None, fresh=False):
     """On, with the entry's lock held. pane, pane_pid: a pane %N of the entry's own tmux session
     whose claude ended, and the PID asctl-wrap left there (the watcher's restart): claude runs
     there again in place of its shell (the session and anyone attached stay), after the same
@@ -1027,7 +1100,9 @@ def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, r
     that Claude Code asks whether to trust its folder is left waiting at that prompt, the entry
     marked (awaiting_trust): asctl trust answers it. new: the start of a favorite just made (asctl
     new): its prompt for new MCP servers is answered, none used (wait_started). again: the
-    command that starts it past the memory gate (asctl on ID --force-memory by default)."""
+    command that starts it past the memory gate (asctl on ID --force-memory by default). fresh
+    (asctl on --new): a favorite whose conversation is gone (conversation_gone) starts a new one;
+    without it, such a start is refused, and with it, any other."""
     e = registry.find(registry.load(), id4)
     if pane is not None:
         server = tmuxctl.server_pid()  # a pane to start in: its server, never a new one
@@ -1049,6 +1124,9 @@ def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, r
                             f"session: {', '.join(blockers)}; on refused")
     if not os.path.isdir(e["cwd"]):
         raise RegistryError(f"folder {e['cwd']} does not exist (asctl cwd {e['id4']} FOLDER gives it another)")
+    if conversation_gone(e) != fresh:
+        raise RegistryError(gone_why(e) if not fresh else f"--new is only for a favorite whose conversation is gone, "
+                            f"and this one's is not (asctl on {e['id4']})")
     if not force_memory:
         why = memory.gate(e.get("rss_kb"))
         if why:
@@ -1058,6 +1136,10 @@ def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, r
         e = registry.find(data, e["id4"])
         e["want_on"], e["last_on"] = True, registry.now()
         argv = claude_argv(e, resurrect)
+        if "--resume" in argv:
+            e["transcript_seen"] = e["session_id"]
+        else:
+            e.pop("transcript_seen", None)  # none yet, or gone and started anew (--new)
         e["started"] = True
         e.pop("awaiting_trust", None)
     mode, rc = argv[argv.index("--permission-mode") + 1], "--remote-control" in argv
@@ -1747,6 +1829,7 @@ def main(argv=None):
     a = sub.add_parser("on")
     a.add_argument("id")
     a.add_argument("--force-memory", action="store_true")
+    a.add_argument("--new", action="store_true", help="its conversation is gone (Claude Code's cleanup): a new one, same name")
     a.set_defaults(f=cmd_on)
     a = sub.add_parser("forget")
     a.add_argument("id")
