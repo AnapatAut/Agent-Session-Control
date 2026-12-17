@@ -11,6 +11,44 @@ Each version's **Upgrading** says what to do beyond installing it. Each version 
 (`vX.Y.Z`) and a GitHub Release with the same notes; install one from its source archive, as the
 README's Updating says.
 
+## v1.9.0 — 2026-12-17 — A deleted conversation said; Keep conversations; a favorite's launcher
+
+### New
+- **A conversation Claude Code's cleanup deleted is said, never started anew silently.** Claude
+  Code deletes a conversation once its last write is older than `cleanupPeriodDays` (30 days by
+  default). A favorite whose conversation it deleted used to start as a new, empty one under the
+  same session id, and nothing said so. Now any start of it (On, the page, boot, a restart) is
+  refused, saying why; `asctl on ID --new` starts a new conversation under the same name, and
+  `asctl list` says "(conversation deleted)". From 7 days before the earliest date it may be
+  deleted, `asctl list` says that date and the page shows an amber "deleted in N d" tag; once
+  deleted, a red "conversation deleted" tag and Start a new conversation (asked first).
+- **`asctl retention`, and Keep conversations in the page's Settings.** It says how long Claude
+  Code keeps a conversation not used, and where that comes from (your settings, managed settings,
+  the default). `asctl retention DAYS|default` sets it in `~/.claude/settings.json`, the one
+  Claude Code file asctl writes: that key only, every other one kept, the file before kept as
+  `settings.json.asctl-backup`, refused when the file changed meanwhile or is not a JSON object.
+  Lowering it first says how many conversations the next cleanup deletes, and which favorites,
+  and asks (`--yes`, `--dry-run`). Managed settings that are longer still apply. The page offers
+  30, 90 and 180 days, 1 and 10 years, and asks before a lower one in the same words.
+- **A favorite's launcher.** `asctl launcher ID PATH|-` (only while it is off), and `--launcher
+  PATH` on `asctl fav` and `asctl new`: a script of yours that asctl runs in claude's place, with
+  the arguments claude would get, at every start of that favorite (on, new, restart, one moved in
+  from outside tmux, the watcher's restart, boot's resurrect), for example to set environment
+  variables for that one favorite. It must end in `exec claude "$@"`, so the claude asctl finds is
+  that same process. The file must be in your home, yours, executable and writable by no one
+  else, in folders that are yours and writable by no one else, and not named `claude`. It is
+  checked when set and again at every start: one that fails refuses the start, saying why and how
+  to clear it, and is logged; asctl never starts plain claude instead. asctl looks at the file
+  only: it never reads it or its environment. `asctl list` shows `launcher=PATH`; the page shows
+  it on the row (red, with a line saying it won't start, when it can't be used) and in the
+  sheet, and cannot set one.
+
+### Upgrading
+Install the release as usual. Users keep their favorites, settings and event log, and run nothing
+(this release changes no unit); a running dashboard moves to it by itself. A conversation already
+deleted before this release is said as deleted only if asctl saw it before: asctl remembers a
+favorite's conversation from its next start, `fav` or watcher run.
+
 ## v1.8.1 — 2026-12-02 — `/rename` no longer left in a busy claude's prompt
 
 ### Fixed
