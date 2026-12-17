@@ -1685,13 +1685,13 @@ o=$(errof restart "$idc" --expect ended)
 seen "it changed since the page showed it: now two or more claudes hold its conversation; nothing was done" <<<"$o" && kill -0 "$pc" && kill -0 "$p1" \
 	&& ok "restart --expect: another state now: refused, none ended" || bad "restart --expect: another state now: refused, none ended" "expect: $o"
 o=$(asctl restart "$idc" --expect duplicate 2>&1); r=$?
-pn=$(claude_in "rcp-$idc") && [ $r = 0 ] && ! kill -0 "$pc" 2>/dev/null && ! kill -0 "$p1" 2>/dev/null && [ "$(holders)" = 1 ] && seen "^pid=$pn .*--resume $CS" "$HOME/claude-args.log" \
+pn=$(claude_in "rcp-$idc") && [ $r = 0 ] && ! runs "$pc" && ! runs "$p1" && [ "$(holders)" = 1 ] && seen "^pid=$pn .*--resume $CS" "$HOME/claude-args.log" \
 	&& ok "a Duplicate (one copy in its tmux session, one outside): both ended, one started in its tmux session (--resume)" || bad "a Duplicate (one copy in its tmux session, one outside): both ended, one started in its tmux session (--resume)" "dup restart: rc $r $o / holders $(holders)"
 [ "$(jq -r --arg i "$idc" '.entries[$i].want_on' "$REG")" = true ] && seen "claude $p1 in tmux session cp1 ended, to start again in its tmux session" "$SD/events.jsonl" \
 	&& ok "a Duplicate restarted: marked on, the copy outside logged as ended where it ran" || bad "a Duplicate restarted: marked on, the copy outside logged as ended where it ran" "dup events: $(tail -4 "$SD/events.jsonl")"
 asctl off "$idc" >/dev/null; copy cp2; p2=$cp; copy cp3; p3=$cp
 o=$(asctl restart "$idc" 2>&1); r=$?
-pn=$(claude_in "rcp-$idc") && [ $r = 0 ] && ! kill -0 "$p2" 2>/dev/null && ! kill -0 "$p3" 2>/dev/null && [ "$(holders)" = 1 ] \
+pn=$(claude_in "rcp-$idc") && [ $r = 0 ] && ! runs "$p2" && ! runs "$p3" && [ "$(holders)" = 1 ] \
 	&& ok "a Duplicate of two copies outside, none in its tmux session: both ended, one started there" || bad "a Duplicate of two copies outside, none in its tmux session: both ended, one started there" "two outside: rc $r $o / holders $(holders)"
 # (before the copy that does not end: that one waits 15 s)
 # one copy outside while its tmux session is up without its claude: claude again in that pane
@@ -1701,7 +1701,7 @@ gone_pn() { ! kill -0 "$pn" 2>/dev/null; }
 poll 5 gone_pn || stop "its claude ended"
 copy cp5; p5=$cp
 o=$(asctl restart "$idc" 2>&1); r=$?
-pn=$(claude_in "rcp-$idc") && [ $r = 0 ] && ! kill -0 "$p5" 2>/dev/null && [ "$(tm list-panes -t "=rcp-$idc:" -F '#{pane_id}')" = "$pane" ] \
+pn=$(claude_in "rcp-$idc") && [ $r = 0 ] && ! runs "$p5" && [ "$(tm list-panes -t "=rcp-$idc:" -F '#{pane_id}')" = "$pane" ] \
 	&& ok "a claude outside, its tmux session up without it: ended, claude again in that session's pane" || bad "a claude outside, its tmux session up without it: ended, claude again in that session's pane" "outside + ended: rc $r $o"
 # a copy that does not end on SIGTERM: what ended before it is said; the one in its tmux session is left
 copy cp4; p4=$cp
@@ -1710,7 +1710,7 @@ printf '%s\n' 'trap "" TERM' 'sleep 300 & wait; wait' > "$T/hold.sh"
 sfile "$ph" "$CS" "$(start_of "$ph")" ',"kind":"interactive","status":"idle"'
 o=$(errof restart "$idc")
 seen "^asctl: claude $p4 in tmux session cp4 ended; then claude $ph in a process outside tmux, with no terminal.* still runs 15 s later; nothing was started$" <<<"$o" \
-	&& ! kill -0 "$p4" 2>/dev/null && [ "$(claude_now "rcp-$idc")" = "$pn" ] && last failed | seen "restart: claude $p4 in tmux session cp4 ended; then" \
+	&& ! runs "$p4" && [ "$(claude_now "rcp-$idc")" = "$pn" ] && last failed | seen "restart: claude $p4 in tmux session cp4 ended; then" \
 	&& ok "a copy that does not end: stopped there, what ended said and logged as failed, its claude in tmux left running" || bad "a copy that does not end: stopped there, what ended said and logged as failed, its claude in tmux left running" "hold: $o / $(last failed)"
 kill -KILL "$ph" 2>/dev/null; wait "$ph" 2>/dev/null; rm -f "$HOME/.claude/sessions/$ph.json"
 asctl off "$idc" >/dev/null; asctl forget "$idc" >/dev/null
