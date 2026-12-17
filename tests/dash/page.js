@@ -148,6 +148,44 @@ check("boot reasons in words; an odd one passed on", `bootWhy("network: waiting 
   && bootWhy("pause: x") === "Starts in a moment." && bootWhy("memory: no recent sample (is the watcher running?)") === "No recent sample (is the watcher running?)."
   && bootWhy("memory: down to 12% available in the last 30 s (a start needs 20% steady)").startsWith("Starts once memory")`);
 
+check("a launcher: its file name as a tag on its row (its path the title); one that can't be used: red, and its row says it won't start unless it has another reason; none: no tag", `(() => {
+  const d = document, mk = (tag) => ({ tag, textContent: "", className: "", title: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, addEventListener() {} });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  const ids = ["0016", "0017", "0018", "0006"];
+  try {
+    const all = (x) => [x, ...(x.kids || []).flatMap(all)], cls = (x) => String(x.className || "").split(" ");
+    const run = (e) => all(favRow(e)).filter((x) => cls(x).includes("run")).map((x) => [x.className, x.textContent, x.title]);
+    const why = (e) => all(favRow(e)).filter((x) => cls(x).includes("why")).map((x) => [x.className, x.textContent]);
+    const good = Object.assign({}, F("0006"), { id4: "0016", launcher: "${HOME}/.local/bin/claude-work", launcher_why: "" });
+    const bad = Object.assign({}, good, { id4: "0017", launcher_why: "others can write to it" });
+    const wanted = Object.assign({}, F("0004"), { id4: "0018", resurrect: false, launcher: good.launcher, launcher_why: "it does not exist" });
+    const got = [run(good), why(good), run(bad), why(bad), why(wanted), run(F("0006"))];
+    const want = [[["tag run mono", "claude-work", "Launcher: ~/.local/bin/claude-work"]], [],
+      [["tag run mono bad", "claude-work", "Its launcher ~/.local/bin/claude-work can't be used: others can write to it. It won't start (no plain claude instead) until it is fixed, or cleared: asctl launcher 0017 -"]],
+      [["why bad", "Its launcher can't be used: it won't start"]],
+      [["why wait", "It should be on but is not: a reboot without resurrect, or a start that failed."]], []];
+    return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got);
+  } finally { document = d; for (const i of ids) { rows.delete("fav:" + i); used.delete("fav:" + i); } }
+})()`);
+check("a launcher in its sheet: Launcher under SESSION (its path, mono); one that can't be used: a red line saying why and how to clear it; none: neither", `(() => {
+  const d = document, all = (x) => [x, ...(x.kids || []).flatMap(all)];
+  const mk = (tag) => ({ tag, textContent: "", className: "", kids: [], dataset: {}, attrs: {},
+    append(...c) { this.kids.push(...c); }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {} });
+  document = { createElement: mk, createElementNS: (ns, tag) => mk(tag) };
+  try {
+    const e = { id4: "0019", name: "l", tmux: "l-0019", cwd: "${HOME}/l", state: "off", resurrect: false, rc: false, launcher: "${HOME}/lbin/run", launcher_why: "" };
+    const look = (x) => { const xs = favSheet(x).flatMap(all), cls = (y) => String(y.className || "").split(" ");
+      return [xs.filter((y) => y.dataset && y.dataset.k === "Launcher").map((y) => [y.className, y.textContent]),
+              xs.filter((y) => cls(y).includes("warn")).map((y) => [y.className, y.textContent])]; };
+    const got = [look(e), look(Object.assign({}, e, { launcher_why: "${HOME}/lbin is not yours, or others can write to it" })),
+                 look(Object.assign({}, e, { launcher: null }))];
+    const want = [[[["mono", "~/lbin/run"]], []],
+      [[["mono", "~/lbin/run"]], [["warn bad", "Its launcher ~/lbin/run can't be used: ~/lbin is not yours, or others can write to it. It won't start (no plain claude instead) until it is fixed, or cleared: asctl launcher 0019 -"]]],
+      [[], []]];
+    return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got);
+  } finally { document = d; }
+})()`);
 const ev = (kind, text, extra) => JSON.stringify(Object.assign({ t: 1000, kind, by: "page", text }, extra || {}));
 const label = (kind, text) => `evLabel(${ev(kind, text)})`, detail = (kind, text) => `evDetail(${ev(kind, text)})`;
 check("an end in its pane taken for an Off, and a tmux session closed not by asctl: in words",
@@ -160,6 +198,11 @@ check("rc on/off read from its own words, not from a name with off in it",
 check("rc: its name not sent is no switch, and says why",
   `${label("rc", "a-0421: its name not sent to claude.ai: busy")} === "Remote control" && ${detail("rc", "a-0421: its name not sent to claude.ai: busy")} === "Its name not sent to claude.ai: busy"`);
 check("resurrect off", `${label("resurrect", "a-0421: resurrect off")} === "Resurrect off"`);
+check("launcher changed: in words (its path, or claude itself); a refusal for it: its path without the home",
+  `${label("launcher", "l-0019: launcher " + HOME + "/lbin/run (was none)")} === "Launcher changed" && ${detail("launcher", "l-0019: launcher ~/lbin/run (was none)")} === "Now ~/lbin/run"
+    && ${detail("launcher", "l-0019: launcher none (was ~/lbin/run)")} === "Now claude itself"
+    && ${detail("refused", "launcher: launcher " + HOME + "/lbin/gw: others can write to it")} === "Launcher ~/lbin/gw: others can write to it"
+    && ${detail("refused", "on: launcher ~/lbin/run: it does not exist; nothing was started (asctl launcher 0019 - clears it)")} === "Launcher ~/lbin/run: it does not exist; nothing was started (asctl launcher 0019 - clears it)"`);
 check("renamed: both forms name the new name",
   `${label("rename", "renamed to db-0421, claude and its claude.ai title too")} === "Renamed to db" && ${label("rename", "renamed: db-0421")} === "Renamed to db"`);
 check("followed: a folder, another conversation, one chosen at start",

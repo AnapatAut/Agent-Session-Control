@@ -472,6 +472,9 @@ def _snapshot(tmux_error=""):
             "mode_used": cli.mode_now(s) if s else cli.last_mode(e["session_id"]) if e.get("session_id") else None,
             "mode_next": cli.start_mode(e),
             "note": e.get("note") or "",
+            # what runs in claude's place (asctl launcher; None: claude itself), and why it cannot
+            # now ("": it can): looked at, never read
+            "launcher": e.get("launcher") or None, "launcher_why": cli.entry_launcher_why(e),
             "last_on": e.get("last_on"), "last_off": e.get("last_off"), "state": st,
             # an On, Off, restart or trust of asctl's running on it (cli.mark_of): shown in place of state
             "mark": "" if tmux_error else cli.mark_of(e["id4"]),

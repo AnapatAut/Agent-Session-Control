@@ -1213,6 +1213,19 @@ o4=$(post '{"action":"retention","id":"retention","days":30,"yes":true}'); v4=$(
 	&& [ "$(tail -1 <<<"$o3")" = 200 ] && head -1 <<<"$o3" | jq -e '.ok and (.out | test("^(Claude Code.s next cleanup|No conversation is older than 30 days now)"))' >/dev/null && [ "$v3" = 180 ] \
 	&& [ "$(tail -1 <<<"$o4")" = 200 ] && [ "$v4" = '{"theme":"dark","cleanupPeriodDays":30}' ] && state | jq -e '.keep.yours == 30' >/dev/null \
 	&& ok "retention from the page: raising sets it; lowering without yes refused (409, saying what goes); dry_run says it, writes nothing; yes sets it" || bad "retention from the page: raising sets it; lowering without yes refused (409, saying what goes); dry_run says it, writes nothing; yes sets it" "$o1 / $o2 / $o3 / $o4 / $v4"
+echo "== a favorite's launcher on the page: shown, never set"
+mkdir -p "$HOME/lbin"; printf '#!/bin/sh\nexec claude "$@"\n' > "$HOME/lbin/run"; chmod 700 "$HOME/lbin/run"
+lset() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import registry
+with registry.changing() as d:
+    e = d["entries"][sys.argv[2]]
+    e.pop("launcher", None) if sys.argv[3] == "-" else e.update(launcher=sys.argv[3])' "$REPO" "$id3" "$1"; }
+lof() { state | jq -c --arg i "$id3" '.favorites[] | select(.id4 == $i) | [.launcher, .launcher_why]'; }
+lset "$HOME/lbin/run"; l1=$(lof); chmod o+w "$HOME/lbin/run"; l2=$(lof); lset -; l3=$(lof)
+[ "$l1" = "[\"$HOME/lbin/run\",\"\"]" ] && [ "$l2" = "[\"$HOME/lbin/run\",\"others can write to it\"]" ] && [ "$l3" = '[null,""]' ] \
+	&& ok "state: launcher: its path, and why it can't be used now (\"\": it can; null: none)" || bad "state: launcher: its path, and why it can't be used now (\"\": it can; null: none)" "$l1 / $l2 / $l3"
+o=$(post '{"action":"launcher","id":"'"$id3"'","path":"/bin/sh"}')
+[ "$(tail -1 <<<"$o")" != 200 ] && [ "$(lof)" = '[null,""]' ] && ok "the page cannot set a launcher (no such action)" || bad "the page cannot set a launcher (no such action)" "$o / $(lof)"
+rm -rf "$HOME/lbin"
 trio_off; rm -f "$HOME/.claude/settings.json"
 }
 

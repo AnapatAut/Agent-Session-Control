@@ -159,6 +159,8 @@ h1 { font-size: 26px; line-height: 31px; font-weight: 700; margin: 0; letter-spa
 .tag.rc.live { background: var(--lime); color: var(--ink); } .tag.rc.down { background: var(--amber-soft); color: var(--amber); }
 .tag.wait { background: var(--amber-soft); color: var(--amber); }  /* resurrect on, but off: a reboot won't bring it back */
 .tag.bad { background: var(--red-soft); color: var(--red); }  /* its conversation deleted by Claude Code's cleanup */
+.tag.run { display: inline-block; max-width: 12em; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--ink); }  /* its launcher's file name */
+.tag.run.bad { color: var(--red); }
 /* only its heartbeat: a class of its own (.res is an action's result text), 18px tall as the others */
 .tag.beat { padding: 2px 7px; }
 .tag.beat svg { display: block; width: 14px; height: 14px; }

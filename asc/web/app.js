@@ -247,6 +247,15 @@ const MODE_TAG = { manual: "asks first", default: "asks first", acceptEdits: "ac
 // Claude Code's cleanup (asc/cli.py keep_days): a favorite whose conversation it deleted (gone: a
 // start is refused, a new one asked for), and the warning from WARN_DAYS before it may
 const WARN_DAYS = 7;
+// A favorite's launcher (asctl launcher): run in claude's place. Shown, never set here (a page must
+// not choose what runs). launcher_why: why it can't be used now, which refuses every start.
+const LAUNCHER_BAD = "Its launcher can't be used: it won't start";
+const launcherName = (p) => p.slice(p.lastIndexOf("/") + 1);
+const homeless = (t) => S && S.home ? t.split(S.home + "/").join("~/") : t;
+function launcherText(e) {
+  return `Its launcher ${tilde(e.launcher)} can't be used: ${homeless(e.launcher_why)}. It won't start (no plain claude instead) ` +
+    `until it is fixed, or cleared: asctl launcher ${e.id4} -`;
+}
 const GONE = "Its conversation is gone: Claude Code deleted its transcript (its cleanup deletes one not used for " +
   "cleanupPeriodDays, 30 days by default). Turning it on would start an empty one.";
 function dayMonth(ts) { return new Date(ts * 1000).toLocaleDateString([], { day: "numeric", month: "short" }); }
@@ -282,8 +291,14 @@ function favRow(e) {
   const n = deleteSoon(e);
   if (e.gone) { const t = tag("conversation deleted", "bad"); t.title = GONE; meta.push(t); }
   else if (n !== null) { const t = tag(n ? `deleted in ${n} d` : "deleted soon", "wait"); t.title = soonText(e); meta.push(t); }
-  return rowEl("fav:" + e.id4, () => openSheet("fav", e.id4), l.dot, e.name, e.id4, tilde(e.cwd), meta, l.why || l.hint,
-               l.whyCls || (l.dot === "wait" ? "wait" : ""));
+  if (e.launcher) {
+    const t = tag(launcherName(e.launcher), "run mono" + (e.launcher_why ? " bad" : ""));
+    t.title = e.launcher_why ? launcherText(e) : "Launcher: " + tilde(e.launcher);
+    meta.push(t);
+  }
+  const lbad = !l.why && e.launcher_why ? LAUNCHER_BAD : "";
+  return rowEl("fav:" + e.id4, () => openSheet("fav", e.id4), l.dot, e.name, e.id4, tilde(e.cwd), meta, l.why || lbad || l.hint,
+               lbad ? "bad" : l.whyCls || (l.dot === "wait" ? "wait" : ""));
 }
 
 // A list under its header: the title, the count, and a note if given (On: the memory its rows use).
@@ -846,7 +861,7 @@ function kv(pairs) {
   const d = el("dl", null, "kv");
   for (const [k, v] of pairs) {
     if (v === undefined || v === null || v === "") continue;
-    const dd = el("dd", v, k === "tmux" || k === "Session id" ? "mono" : "");
+    const dd = el("dd", v, k === "tmux" || k === "Session id" || k === "Launcher" ? "mono" : "");
     dd.dataset.k = k;
     d.append(el("dt", k), dd);
   }
@@ -879,7 +894,7 @@ const EV_KIND = { on: "Turned on", off: "Turned off", restart: "Restarted", rest
   ended: "Claude ended", refused: "Refused", failed: "Failed", followed: "Followed", rename: "Renamed", resurrect: "Resurrect",
   rc: "Remote control", fav: "Favorited", mode: "Permissions", waiting: "Waiting", duplicate: "Two claudes", setting: "Setting",
   new: "Created", trusted: "Folder trusted", untrusted: "Waiting for trust", mcp: "MCP server not used",
-  prompt: "Waiting at a prompt", cwd: "Folder changed", closed: "Tmux session closed (not by asctl)" };
+  prompt: "Waiting at a prompt", cwd: "Folder changed", closed: "Tmux session closed (not by asctl)", launcher: "Launcher changed" };
 const EV_BY = { cli: "asctl", page: "page", watch: "watcher", boot: "boot" };
 const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 function evLabel(x) {
@@ -908,6 +923,10 @@ function evDetail(x) {
     const m = t.match(/: folder (.+?) \(was /);
     return m ? "Now " + tilde(m[1]) : "";
   }
+  if (x.kind === "launcher") {
+    const m = t.match(/: launcher (.+?) \(was /);
+    return !m ? "" : m[1] === "none" ? "Now claude itself" : "Now " + tilde(m[1]);
+  }
   if (x.kind === "followed") {
     const m = t.match(/moved to (.+?) \(was /);
     if (m) return "Now " + tilde(m[1]);
@@ -916,7 +935,7 @@ function evDetail(x) {
   const named = x.kind === "rc" && !/: rc (on|off)\b/.test(t);  // its name not sent to claude.ai, and why
   if (!named && !["refused", "failed", "waiting", "ended", "restarted", "duplicate", "mode", "prompt"].includes(x.kind)) return "";
   if (x.kind === "ended") t = t.split(";")[0].replace(/^claude ended, /, "");
-  t = t.replace(/^(?:(?:boot|watch|on|off|rename|rc|resurrect|mode|forget|restart|fav|new|note|cwd|start again after exit \d+)(?: [\w.-]+)?: |[a-z0-9][a-z0-9-]*-\d{4}: )+/, "");
+  t = t.replace(/^(?:(?:boot|watch|on|off|rename|rc|resurrect|mode|forget|restart|fav|new|note|cwd|launcher|start again after exit \d+)(?: [\w.-]+)?: |[a-z0-9][a-z0-9-]*-\d{4}: )+/, "");
   t = t.replace(/^\d{4} is being started or stopped by another asctl; try again$/, "busy with another start or stop");
   t = t.replace(/ \(see: [^)]*\)/g, "").replace(/ \((?:pids? )?[\d, ]{3,}\)/g, "").replace(/\bclaude \d{3,}\b/g, "claude")
        .replace(UUID_G, "…");
@@ -1019,6 +1038,7 @@ function favSheet(e) {
     await act({ action: "on", new: true, ...ref });
   }, wait)));
   else if (deleteSoon(e) !== null) out.push(el("div", soonText(e), "warn"));
+  if (e.launcher && e.launcher_why) out.push(el("div", launcherText(e), "warn bad"));
   if (trust) out.push(kids(el("div", null, "acts"), btn("Trust folder", "danger", () => trustFolder(e), wait)));
   if (o && o.busy) out.push(el("div", "Restart in tmux once it is idle: " + o.busy.replace(/^its claude is /, "it is ") + ".", "warn"));
   if (o && !o.busy) out.push(kids(el("div", null, "acts"), btn("Restart in tmux", "p", async () => {
@@ -1041,7 +1061,7 @@ function favSheet(e) {
       sw(e.resurrect, "Resurrect", () => act({ action: "resurrect", on: !e.resurrect, ...ref }), wait), pulseIcon())));  // a setting: off too
 
   out.push(el("span", "SESSION", "lab"), kv([
-    ["Status", (MARK[e.mark] ? l.label : on ? statusText(e) : l.label.replace(/^off since.*/, "Off")) + (e.gone ? " · conversation deleted" : "")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],
+    ["Status", (MARK[e.mark] ? l.label : on ? statusText(e) : l.label.replace(/^off since.*/, "Off")) + (e.gone ? " · conversation deleted" : "")], ["Memory", on ? size(e.mem_kb) : ""], ["Permissions", perm], ["Launcher", e.launcher ? tilde(e.launcher) : ""], ["Claude's name", on && e.claude_name !== e.tmux ? e.claude_name + (e.claude_name_kept ? " (from an old job record of its own)" : "") : ""], ["tmux", e.tmux], ["Session id", e.session_id],
     ["Length", typeof e.conv_lines === "number" ? e.conv_lines.toLocaleString("en") + " lines · " + bytes(e.conv_bytes) : ""],
     ["Can be deleted", !e.gone && typeof e.delete_at === "number" ? "from " + dayMonth(e.delete_at) + " (at the earliest)" : ""],
     ["Claudes", e.claudes > 1 ? e.claudes : ""],

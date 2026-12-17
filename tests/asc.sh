@@ -857,6 +857,162 @@ PY
 # asctl new: a new favorite in a folder pasted by path, started as new (no transcript yet); its
 # folder's checks. Claude Code's trust prompt: a start leaves its claude waiting at it (never
 # answered by asctl itself), asctl trust answers it, Off closes it.
+case_launcher() {
+server_up
+echo "== a favorite's launcher: run in claude's place, with claude's arguments, checked at every start"
+L="$HOME/lbin"; LP="$HOME/lproj"; LOG="$HOME/launcher.log"
+mkdir -p "$L" "$LP"; printf '%s\n' "$LP" >> "$HOME/fake-trusted"
+# a launcher as a user writes one: what it was given, logged, then exec claude (the fake one here)
+printf '%s\n' '#!/usr/bin/env bash' 'echo "launcher pid=$$ cwd=$PWD args=$*" >> "$HOME/launcher.log"' 'exec "$ASC_CLAUDE" "$@"' > "$L/claude-work"
+chmod 700 "$L/claude-work"
+python3 -I - "$REPO" <<'PY' && ok "launcher_why: a file of yours, executable, writable by no one else, in folders of yours (hidden ones too; the group only your own), a link's folder and target too, not named claude, an absolute path" || bad "launcher_why: a file of yours, executable, writable by no one else, in folders of yours (hidden ones too; the group only your own), a link's folder and target too, not named claude, an absolute path" "see above"
+import os, sys
+sys.path.insert(0, sys.argv[1]); from asc import cli, registry
+H = os.path.realpath(os.path.expanduser("~")); L = H + "/lbin"; w = cli.launcher_why
+def f(p, mode=0o700):
+    with open(p, "w") as x:
+        x.write("#!/bin/sh\n")
+    os.chmod(p, mode)
+    return p
+good = L + "/claude-work"
+assert w(good) == "", w(good)
+assert w(f(L + "/gw", 0o770)) == "others can write to it", w(L + "/gw")
+assert w(f(L + "/ow", 0o702)) == "others can write to it", w(L + "/ow")
+assert w(f(L + "/nx", 0o600)) == "it is not executable (chmod u+x)", w(L + "/nx")
+assert w(L + "/none") == "it does not exist", w(L + "/none")
+os.makedirs(L + "/adir", exist_ok=True)
+assert w(L + "/adir") == "it is not a file", w(L + "/adir")
+os.makedirs(H + "/.hid", exist_ok=True)
+assert w(f(H + "/.hid/run")) == "", w(H + "/.hid/run")  # a hidden folder: as any other (~/.local/bin)
+os.makedirs(H + "/lopen", exist_ok=True); f(H + "/lopen/run"); os.chmod(H + "/lopen", 0o777)
+assert w(H + "/lopen/run") == H + "/lopen is not yours, or others can write to it", w(H + "/lopen/run")
+os.symlink(H + "/lopen/run", L + "/to-open"); os.symlink(good, H + "/lopen/link")
+assert w(L + "/to-open") == H + "/lopen is not yours, or others can write to it", w(L + "/to-open")  # its target's folder
+assert w(H + "/lopen/link") == H + "/lopen is not yours, or others can write to it", w(H + "/lopen/link")  # the link's own folder
+os.chmod(H + "/lopen", 0o770)
+assert w(H + "/lopen/run") == "", w(H + "/lopen/run")  # writable by the group, the group your own
+os.chmod(H, 0o757)
+assert w(good) == H + " is not yours, or others can write to it", w(good)  # the home itself
+os.chmod(H, 0o755)
+assert "is not in your home folder" in w("/bin/sh"), w("/bin/sh")
+os.symlink("/bin/sh", L + "/out")
+assert "is not in your home folder" in w(L + "/out"), w(L + "/out")  # a link out of the home
+os.symlink(good, L + "/ok-link")
+assert w(L + "/ok-link") == "", w(L + "/ok-link")
+named = "it is named claude (asctl would take it for a claude while it runs): give it another name"
+assert w(f(L + "/claude")) == named, w(L + "/claude")
+os.symlink(L + "/claude", L + "/runs")
+assert w(L + "/runs") == named, w(L + "/runs")  # its target named so
+assert w("lbin/claude-work") == "not an absolute path (or ~/...)", w("lbin/claude-work")
+pathmsg = "a path of 1 to 4096 characters, none a control or format character, is needed"
+assert w(L + "/a\x07b") == pathmsg and w("") == pathmsg, w(L + "/a\x07b")
+assert w(good + "/x") == good + " is not a folder", w(good + "/x")  # a path through a file
+f(L + "/t\x07")
+os.symlink(L + "/t\x07", L + "/ctl")
+assert w(L + "/ctl") == pathmsg, w(L + "/ctl")  # its target's name
+os.symlink(good, H + "/.hid/claude")
+assert w(H + "/.hid/claude") == named, w(H + "/.hid/claude")  # a link named so
+real, gid = os.lstat, os.getgid()
+def other(p, *a, **k):  # the same file or folder, another user's
+    st = real(p, *a, **k)
+    return os.stat_result(tuple(st[:4]) + (st.st_uid + 1,) + tuple(st[5:10])) if p in theirs else st
+os.lstat = other
+theirs = {good}
+assert w(good) == "it is not yours", w(good)
+theirs = {L}
+assert w(good) == L + " is not yours, or others can write to it", w(good)
+os.lstat = real
+os.chmod(L, 0o770); os.getgid = lambda: gid + 1  # writable by a group not your own
+assert w(good) == L + " is not yours, or others can write to it", w(good)
+os.getgid = lambda: gid; os.chmod(L, 0o700)
+assert cli.entry_launcher_why({"id4": "0001"}) == "" and cli.entry_launcher_why({"launcher": 5}) == "not a path"
+assert cli.launcher_refused({"id4": "0001", "launcher": 5}) == "launcher 5: not a path; nothing was started (asctl launcher 0001 - clears it)"
+assert cli.launcher_refused({"id4": "0001", "launcher": good}) == "" and cli.launcher_refused({"id4": "0001"}) == ""
+assert cli.launcher_arg("~/lbin/ok-link") == os.path.expanduser("~/lbin/ok-link")  # as given: a link stays a link
+try:
+    cli.launcher_arg("~/lbin/gw")
+    raise AssertionError("launcher_arg took a file others can write to")
+except registry.RegistryError as x:
+    assert str(x) == "launcher ~/lbin/gw: others can write to it", str(x)
+PY
+asctl new "$LP" --name lnw --launcher '~/lbin/claude-work' >/dev/null; idl=$(jq -r --arg c "$LP" '[.entries[] | select(.cwd == $c) | .id4] | last // empty' "$REG")
+p1=$(claude_now "lnw-$idl")
+# the launcher's own pid is claude's (exec), and it got claude's arguments exactly, in its folder
+[ -n "$idl" ] && [ -n "$p1" ] && [ "$(jqe ".entries[\"$idl\"].launcher")" = "$L/claude-work" ] && [ "$(sed -n 's/^launcher //p' "$LOG" | grep "^pid=$p1 ")" = "$(grep "^pid=$p1 .* args=" "$HOME/claude-args.log")" ] \
+	&& sed -n 's/^launcher //p' "$LOG" | seen "^pid=$p1 cwd=$LP args=--session-id [-0-9a-f]* --name lnw-$idl --permission-mode auto --debug=bridge --debug-file " && last new | seen -F "launcher ~/lbin/claude-work" \
+	&& ok "new --launcher: stored; its start ran the launcher in its folder with claude's arguments, and its exec is the claude asctl found" || bad "new --launcher: stored; its start ran the launcher in its folder with claude's arguments, and its exec is the claude asctl found" "id $idl pid $p1 / $(cat "$LOG") / $(grep -F "pid=$p1 " "$HOME/claude-args.log")"
+asctl list | seen -F "  launcher=~/lbin/claude-work" && ok "list: launcher= at the end of its line" || bad "list: launcher= at the end of its line" "list: $(asctl list)"
+o=$(errof launcher "$idl" -)
+seen -F "lnw-$idl is on: its launcher changes only while it is off" <<<"$o" && [ "$(jqe ".entries[\"$idl\"].launcher")" = "$L/claude-work" ] \
+	&& ok "launcher: refused while it is not off, nothing changed" || bad "launcher: refused while it is not off, nothing changed" "launcher while on: $o"
+asctl off "$idl" >/dev/null
+o=$(errof launcher "$idl" "$L/gw")
+seen -F "launcher $L/gw: others can write to it" <<<"$o" && [ "$(jqe ".entries[\"$idl\"].launcher")" = "$L/claude-work" ] && last refused | seen -F "launcher: launcher $L/gw: others can write to it" \
+	&& ok "launcher: a file that fails the check refused (logged), nothing changed" || bad "launcher: a file that fails the check refused (logged), nothing changed" "launcher gw: $o"
+asctl launcher "$idl" - >/dev/null; e0=$(evn launcher); o=$(asctl launcher "$idl" -)
+[ "$(jqe ".entries[\"$idl\"] | has(\"launcher\")")" = false ] && last launcher | seen -F "lnw-$idl: launcher none (was ~/lbin/claude-work)" && [ "$(evn launcher)" = "$e0" ] && seen -F "launcher none already; nothing changed" <<<"$o" \
+	&& ok "launcher -: cleared and logged; again: nothing changed, not logged" || bad "launcher -: cleared and logged; again: nothing changed, not logged" "clear: $(jqe ".entries[\"$idl\"]") / $o"
+n0=$(wc -l < "$LOG"); asctl on "$idl" >/dev/null; p0=$(claude_now "lnw-$idl")
+[ -n "$p0" ] && [ "$(wc -l < "$LOG")" = "$n0" ] && grep "^pid=$p0 .* args=" "$HOME/claude-args.log" | seen -- "--name lnw-$idl " && ! asctl list | seen -F "launcher=" \
+	&& ok "on with no launcher: claude itself, as before" || bad "on with no launcher: claude itself, as before" "on: $p0 / $(tail -1 "$LOG")"
+asctl off "$idl" >/dev/null
+asctl launcher "$idl" '~/lbin/ok-link' >/dev/null
+[ "$(jqe ".entries[\"$idl\"].launcher")" = "$L/ok-link" ] && last launcher | seen -F "lnw-$idl: launcher ~/lbin/ok-link (was none)" \
+	&& ok "launcher: set (~/ taken), a link kept as given, logged" || bad "launcher: set (~/ taken), a link kept as given, logged" "set: $(jqe ".entries[\"$idl\"]")"
+chmod o+w "$L/claude-work"; n0=$(wc -l < "$HOME/claude-args.log")
+o=$(errof on "$idl")
+want="launcher ~/lbin/ok-link: others can write to it; nothing was started (asctl launcher $idl - clears it)"
+seen -xF "asctl: $want" <<<"$o" && ! tm has-session -t "=lnw-$idl" 2>/dev/null && [ "$(wc -l < "$HOME/claude-args.log")" = "$n0" ] && last refused | seen -F "on: $want" \
+	&& ok "on: its launcher (a link's target) fails the check: refused and logged, nothing started, never claude itself" || bad "on: its launcher (a link's target) fails the check: refused and logged, nothing started, never claude itself" "on: $o"
+asctl list | seen -F "  launcher=~/lbin/ok-link (can't be used: others can write to it)" && ok "list: a launcher that can't be used says why" || bad "list: a launcher that can't be used says why" "list: $(asctl list)"
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import boot, registry
+boot._start(registry.find(registry.load(), sys.argv[2]), [])' "$REPO" "$idl"
+last refused | seen -F "boot: $want" && ! tm has-session -t "=lnw-$idl" 2>/dev/null && ok "boot (resurrect): refused for its launcher, logged" || bad "boot (resurrect): refused for its launcher, logged" "boot: $(last refused)"
+chmod o-w "$L/claude-work"
+asctl on "$idl" >/dev/null; p2=$(claude_now "lnw-$idl")
+[ -n "$p2" ] && [ "$(sed -n 's/^launcher //p' "$LOG" | grep "^pid=$p2 ")" = "$(grep "^pid=$p2 .* args=" "$HOME/claude-args.log")" ] && ok "on: through its launcher (a link), with claude's arguments" || bad "on: through its launcher (a link), with claude's arguments" "on: $p2 / $(tail -2 "$LOG")"
+chmod o+w "$L/claude-work"
+o=$(errof restart "$idl")
+seen -xF "asctl: $want" <<<"$o" && [ "$(claude_now "lnw-$idl")" = "$p2" ] && ok "restart: its launcher fails the check: refused before anything is ended" || bad "restart: its launcher fails the check: refused before anything is ended" "restart: $o"
+chmod o-w "$L/claude-work"
+asctl restart "$idl" >/dev/null; p3=$(claude_now "lnw-$idl")
+[ -n "$p3" ] && [ "$p3" != "$p2" ] && [ "$(sed -n 's/^launcher //p' "$LOG" | grep "^pid=$p3 ")" = "$(grep "^pid=$p3 .* args=" "$HOME/claude-args.log")" ] && ok "restart: through its launcher" || bad "restart: through its launcher" "restart: $p2 $p3 / $(tail -2 "$LOG")"
+pane=$(tm list-panes -t "=lnw-$idl:" -F '#{pane_id}')
+kill -INT "$p3"
+# shellcheck disable=SC2329  # called by poll
+lended() { asctl list | seen -E "^$idl  lnw-$idl +tmux up, claude ended \(0\)"; }
+poll 5 lended || stop "its claude from its launcher ended with exit 0, its tmux session up"
+chmod o+w "$L/claude-work"
+why=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import cli, registry, watch
+e = registry.find(registry.load(), sys.argv[2])
+with registry.entry_lock(e["id4"]):
+    print(watch._restart(e, cli.started_exit(e), "a test", {"restarted": False}))' "$REPO" "$idl")
+[ "$why" = "$want" ] && ! claude_now "lnw-$idl" >/dev/null 2>&1 && ok "the watcher's restart in its pane: refused for its launcher, nothing started" || bad "the watcher's restart in its pane: refused for its launcher, nothing started" "watch: $why"
+chmod o-w "$L/claude-work"
+asctl restart "$idl" --expect ended >/dev/null; p4=$(claude_now "lnw-$idl")
+[ -n "$p4" ] && [ "$(tm list-panes -t "=lnw-$idl:" -F '#{pane_id}')" = "$pane" ] && [ "$(sed -n 's/^launcher //p' "$LOG" | grep "^pid=$p4 ")" = "$(grep "^pid=$p4 .* args=" "$HOME/claude-args.log")" ] \
+	&& ok "restart of one that ended: through its launcher, in the same pane" || bad "restart of one that ended: through its launcher, in the same pane" "ended restart: $p4 / $(tail -2 "$LOG")"
+asctl off "$idl" >/dev/null
+printf '%s\n' '#!/bin/sh' 'exit 3' > "$L/fails"; chmod 700 "$L/fails"; asctl launcher "$idl" "$L/fails" >/dev/null
+o=$(errof on "$idl")
+seen "^asctl: lnw-$idl: tmux session started, but its launcher or claude exited 3 [0-9]* s after it started" <<<"$o" && ok "on: a launcher that ends before its exec: its launcher or claude named, with its exit code" || bad "on: a launcher that ends before its exec: its launcher or claude named, with its exit code" "on: $o"
+asctl off "$idl" >/dev/null
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import cli
+cli._not_up({"id4": "9990", "tmux": "nolaunch-9990", "last_on": 0, "launcher": cli.os.path.expanduser("~/lbin/x")})' "$REPO" 2>&1 \
+	| seen -xF 'asctl: nolaunch-9990: tmux session started, but no claude came up (launcher ~/lbin/x must end in exec claude "$@") (see: tmux attach -t =nolaunch-9990)' \
+	&& ok "no claude came up from a launcher: said it must end in exec claude" || bad "no claude came up from a launcher: said it must end in exec claude" "not up: see above"
+LF=cccccccc-dddd-4eee-8fff-000000000031
+printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$LP" "$LF" > "$(tnew "$LF" "$LP")"
+o=$(errof fav "$LF" --launcher "$L/nx")
+seen -F "launcher $L/nx: it is not executable (chmod u+x)" <<<"$o" && ! jq -e --arg s "$LF" 'any(.entries[]; .session_id == $s)' "$REG" >/dev/null \
+	&& ok "fav --launcher: checked, a refusal stores nothing" || bad "fav --launcher: checked, a refusal stores nothing" "fav: $o"
+asctl fav "$LF" --name lfv --launcher "$L/claude-work" >/dev/null
+[ "$(jq -r --arg s "$LF" '.entries[] | select(.session_id == $s) | .launcher' "$REG")" = "$L/claude-work" ] && last fav | seen -F ", launcher ~/lbin/claude-work" \
+	&& ok "fav --launcher: stored, said" || bad "fav --launcher: stored, said" "fav: $(jq -c --arg s "$LF" '.entries[] | select(.session_id == $s)' "$REG")"
+for x in "$idl" "$(jq -r --arg s "$LF" '.entries[] | select(.session_id == $s) | .id4' "$REG")"; do asctl forget "$x" >/dev/null; done
+rm -f "$HOME"/.claude/projects/*/"$LF.jsonl"; chmod 755 "$HOME/lopen"; rm -rf "$L" "$LP" "$HOME/.hid" "$HOME/lopen" "$LOG"
+}
+
 case_new_session() {
 server_up
 echo "== new: a favorite in a folder given by path"
@@ -3171,7 +3327,7 @@ rm -f "$HOME/fake-title-silent"
 asctl off "$im" --force >/dev/null; asctl forget "$im" >/dev/null; rm -f "$(tfile "$MK")"; rm -rf "${SD:?}/rc/$im"
 }
 
-run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone retention
+run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone retention launcher
 
 echo "asc: $pass passed, $fail failed"
 [ "$fail" = 0 ]

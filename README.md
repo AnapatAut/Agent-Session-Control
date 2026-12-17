@@ -210,6 +210,9 @@ asctl resurrect 0421 on     # bring it back after a reboot (turns rc on; a resur
 asctl note 0421 "talks to the API"
 asctl cwd 0421 ~/tools/app  # start it in that folder from now on (checked as for `asctl new`;
                             # only while it is off), as when its folder moved
+asctl launcher 0421 ~/.local/bin/claude-work
+                            # run that in claude's place at every start of it (only while it is
+                            # off; - : claude itself again; fav and new take --launcher too)
 asctl rename 0421 db        # db-0421; a running claude, when idle, gets /rename db-0421,
                             # which claude also sends to its claude.ai session (the rc title)
 asctl rc 0421 renew         # a new claude.ai session with its title (rc off and on, when idle)
@@ -229,6 +232,30 @@ asctl auto-restart on       # the watcher starts again a favorite killed under m
 ```
 
 `asctl --help` lists every command and flag.
+
+A launcher (`asctl launcher ID PATH`) is a script of yours that asctl runs in claude's place, with
+the arguments claude would get, at every start of that favorite: On, Restart (also one moved in
+from outside tmux), the watcher's restart and boot's resurrect. It sets what claude needs around
+it (an API key, a proxy, PATH) and ends in `exec claude "$@"`:
+
+```bash
+#!/usr/bin/env bash
+export HTTPS_PROXY=http://proxy.example.com:3128
+exec claude "$@"
+```
+
+It must pass every argument on unchanged (asctl reads `--permission-mode` back from claude's
+command line), keep Claude Code's folder `~/.claude` (no `CLAUDE_CONFIG_DIR` or other `HOME`:
+asctl finds claudes and conversations only there), ask nothing (a prompt holds the start until
+asctl gives up), and print no secrets (asctl reads the pane's screen while claude starts, for
+Claude Code's prompts). By `exec`, the process is claude itself, which asctl finds as any other.
+The file must be in your home, yours, executable, writable by no one else, in folders that are
+yours and writable by no one else (hidden ones such as `~/.local/bin` too; a link is followed and
+its target checked the same), and not named `claude`. It is checked when set and again at every
+start: one that fails refuses the start, saying why (logged; never plain claude instead), and
+`asctl list` and the page say so. asctl never reads the script or its environment. `asctl list`
+shows `launcher=PATH`; the page shows its file name on the row and its path in the sheet, and
+does not set it.
 
 MCP servers are off first for a new favorite: when its first start (`asctl new`, or the Trust
 after it) meets Claude Code's prompt for new servers of the folder's `.mcp.json`, one or several,

@@ -4,12 +4,12 @@
   asctl live                       running claudes: pid, session id, tmux, folder, favorite
   asctl list                       favorites and their state (starting, stopping or restarting
                                    while an On, Off, restart or trust of asctl's runs on it)
-  asctl fav REF [--name N] [--whole-session] [--cwd FOLDER]
+  asctl fav REF [--name N] [--whole-session] [--cwd FOLDER] [--launcher PATH]
                                    favorite a running claude (REF: its pid, session id or
                                    tmux pane %N), or a past conversation (REF: its session id)
                                    in the folder it was started in (--cwd: in FOLDER, checked as
                                    for new; needed when that folder is not known or gone)
-  asctl new FOLDER --name N [--mode auto|manual|skip] [--rc] [--force-memory]
+  asctl new FOLDER --name N [--mode auto|manual|skip] [--rc] [--force-memory] [--launcher PATH]
                                    a new favorite in FOLDER (a path in your home, ~/ too: not
                                    hidden; it and the folders above it yours, writable by no one
                                    else), started as On does, or nothing left
@@ -49,6 +49,13 @@
   asctl note ID TEXT               a note shown with it ("" clears it)
   asctl cwd ID FOLDER              start it in FOLDER from now on (checked as for new; only
                                    while it is off)
+  asctl launcher ID PATH|-         run PATH in claude's place, with the arguments claude would get,
+                                   at every start of it (on, restart, the watcher's, boot's): a
+                                   file in your home, yours, executable, writable by no one else,
+                                   in folders of yours only, not named claude, ending in
+                                   exec claude "$@"; checked again at each start, which it refuses
+                                   (never plain claude instead) when the check fails. - : none.
+                                   Only while it is off. Its environment is never read
   asctl forget ID                  drop the favorite; a running session is left alone
   asctl events [ID] [--limit N]    what happened, oldest first (the last 50; 200 kept per favorite)
   asctl watch                      one watcher run (asctl-watch.timer, every 30 s; asc/watch.py)
@@ -151,7 +158,7 @@ def refusals(e, what):
 
 
 # Commands that change a session or a favorite: each is logged when refused or failed (main).
-ACTIONS = {"fav", "new", "trust", "on", "off", "rename", "restart", "mode", "rc", "resurrect", "forget", "cwd"}
+ACTIONS = {"fav", "new", "trust", "on", "off", "rename", "restart", "mode", "rc", "resurrect", "forget", "cwd", "launcher"}
 
 
 def exit_file(id4):
@@ -674,6 +681,8 @@ def _write_new(path, data, mode, was):
 
 def claude_argv(e, resurrect=False):
     a = [os.environ.get("ASC_CLAUDE", "claude")]  # isolation: no mutant may change this line
+    if e.get("launcher"):  # run in claude's place, with claude's arguments (asctl launcher)
+        a = [e["launcher"]]
     # by its transcript, not by "started": a claude started (or favorited) before its first
     # message has none, and is started again as new, on the same session id
     a += ["--resume", e["session_id"]] if has_transcript(e["session_id"]) else ["--session-id", e["session_id"]]
@@ -825,7 +834,9 @@ def cmd_list(args):
         st += " (conversation deleted)" if conversation_gone(e) else ""
         if at is not None and at - time.time() < WARN_DAYS * 86400:
             st += f" (Claude Code can delete its conversation from {time.strftime('%-d %b', time.localtime(at))})"
-        out(f"{e['id4']}  {e['tmux']:<24} {st:<34} mode={e.get('mode', 'auto'):<6} {flags:<12} {e['cwd']}")
+        lw = entry_launcher_why(e)
+        run = f"  launcher={tilde(str(e['launcher']))}" + (f" (can't be used: {lw})" if lw else "") if e.get("launcher") else ""
+        out(f"{e['id4']}  {e['tmux']:<24} {st:<34} mode={e.get('mode', 'auto'):<6} {flags:<12} {e['cwd']}{run}")
     return 0
 
 
@@ -836,6 +847,7 @@ def cmd_fav(args):
     if s and args.cwd is not None:
         raise RegistryError("--cwd is for a past conversation: a running claude's folder is its own")
     given = new_folder(args.cwd) if args.cwd is not None else None
+    launcher = launcher_arg(args.launcher) if args.launcher is not None else None
     with registry.changing() as data:
         sid = s["session_id"] if s else ref
         if any(e.get("session_id") == sid for e in data["entries"].values()):
@@ -883,7 +895,10 @@ def cmd_fav(args):
         }
         if has_transcript(sid):  # a conversation that had its first message (see conversation_gone)
             data["entries"][id4]["transcript_seen"] = sid
-    say("fav", data["entries"][id4], f"favorited {id4} {tmux} ({cwd})", session=sid)
+        if launcher:  # a running claude's: from its next start
+            data["entries"][id4]["launcher"] = launcher
+    say("fav", data["entries"][id4], f"favorited {id4} {tmux} ({cwd})" + (f", launcher {tilde(launcher)}" if launcher else ""),
+        session=sid)
     return 0
 
 
@@ -917,9 +932,94 @@ def new_folder(path):
     return real
 
 
+def _own_folders(real_dir, home):
+    """"" when real_dir (a real path) is in home, and home and every folder from it down to
+    real_dir are the user's own and writable by no one else (the group only when it is the
+    user's own: as new_folder); else why not. Hidden folders count as any other."""
+    rel = os.path.relpath(real_dir, home)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return f"{real_dir} is not in your home folder"
+    parts = [] if rel == os.curdir else rel.split(os.sep)
+    for n in range(len(parts) + 1):
+        d = os.path.join(home, *parts[:n])
+        try:
+            st = os.lstat(d)
+        except OSError as x:
+            return f"{d}: {x.strerror}"
+        if not stat.S_ISDIR(st.st_mode):
+            return f"{d} is not a folder"
+        if st.st_uid != os.getuid() or st.st_mode & stat.S_IWOTH or (st.st_mode & stat.S_IWGRP and st.st_gid != os.getgid()):
+            return f"{d} is not yours, or others can write to it"
+    return ""
+
+
+def launcher_why(path):
+    """"" when path (absolute) may run a favorite's claude in its place (asctl launcher), else why
+    not: a file in the user's home, the user's own, executable by them and writable by no one
+    else (group or others), every folder from the home down to it and down to a link's own folder
+    as _own_folders has it, not named claude (a script by that name runs as a process named
+    claude, which asctl would take for one), its path and real path free of control and format
+    characters. Checked when set and again at every start; the file is looked at, never read."""
+    try:
+        registry.check_path(path)
+        if not os.path.isabs(path):
+            return "not an absolute path (or ~/...)"
+        home, real = os.path.realpath(os.path.expanduser("~")), os.path.realpath(path)
+        registry.check_path(real)
+    except RegistryError:
+        return "a path of 1 to 4096 characters, none a control or format character, is needed"
+    if "claude" in (os.path.basename(path), os.path.basename(real)):
+        return "it is named claude (asctl would take it for a claude while it runs): give it another name"
+    why = _own_folders(os.path.realpath(os.path.dirname(path)), home) or _own_folders(os.path.dirname(real), home)
+    if why:
+        return why
+    try:
+        st = os.lstat(real)
+    except FileNotFoundError:
+        return "it does not exist"
+    except OSError as x:
+        return x.strerror or "it cannot be looked at"
+    if not stat.S_ISREG(st.st_mode):
+        return "it is not a file"
+    if st.st_uid != os.getuid():
+        return "it is not yours"
+    if st.st_mode & 0o022:
+        return "others can write to it"
+    if not st.st_mode & 0o100:
+        return "it is not executable (chmod u+x)"
+    return ""
+
+
+def launcher_arg(path):
+    """A launcher given to asctl launcher, fav or new: an absolute path (or ~/...), kept as given
+    (a link stays a link: its target is checked at each start), checked (launcher_why); else
+    RegistryError."""
+    p = os.path.expanduser(path) if path.startswith("~/") else path
+    why = launcher_why(p)
+    if why:
+        raise RegistryError(f"launcher {path}: {why}")
+    return os.path.normpath(p)
+
+
+def entry_launcher_why(e):
+    """Why the entry's launcher cannot be used now ("" when it has none, or it can)."""
+    p = e.get("launcher")
+    if not p:
+        return ""
+    return launcher_why(p) if isinstance(p, str) else "not a path"
+
+
+def launcher_refused(e):
+    """Why the entry's launcher stops a start ("" when it has none, or it may run): a start never
+    falls back to claude itself."""
+    why = entry_launcher_why(e)
+    return f"launcher {tilde(str(e['launcher']))}: {why}; nothing was started (asctl launcher {e['id4']} - clears it)" if why else ""
+
+
 def cmd_new(args):
     cwd = new_folder(args.folder)
     name = registry.check_name(args.name)  # the session's name, given: never made up from the folder
+    launcher = launcher_arg(args.launcher) if args.launcher is not None else None
     if not args.force_memory:
         why = memory.gate()
         if why:
@@ -937,8 +1037,10 @@ def cmd_new(args):
             "started": False, "rc": args.rc, "rc_title": tmux, "mode": args.mode,
             "resurrect": False, "want_on": False, "note": "", "created": t, "last_on": None, "last_off": None,
         }
+        if launcher:
+            data["entries"][id4]["launcher"] = launcher
         e = dict(data["entries"][id4])
-    say("new", e, f"new session {id4} {tmux} ({cwd})", session=sid)
+    say("new", e, f"new session {id4} {tmux} ({cwd})" + (f", launcher {tilde(launcher)}" if launcher else ""), session=sid)
     # all or nothing: a new favorite whose claude did not come up goes again, with its session
     with registry.entry_lock(id4, wait=True):
         try:
@@ -1311,6 +1413,9 @@ def _on(id4, force_memory, loud=True, pane=None, pane_pid=None, starting=None, r
                             f"session: {', '.join(blockers)}; on refused")
     if not os.path.isdir(e["cwd"]):
         raise RegistryError(f"folder {e['cwd']} does not exist (asctl cwd {e['id4']} FOLDER gives it another)")
+    why = launcher_refused(e)
+    if why:
+        raise RegistryError(why)
     if conversation_gone(e) != fresh:
         raise RegistryError(gone_why(e) if not fresh else f"--new is only for a favorite whose conversation is gone, "
                             f"and this one's is not (asctl on {e['id4']})")
@@ -1392,7 +1497,9 @@ def _left_waiting(e, mode, rc, x, loud, new):
 def _not_up(e):
     """A start whose claude did not come up: said on stderr, logged; 1."""
     ex = started_exit(e)
-    why = f"claude exited {ex[0]} {max(0, ex[1] - e['last_on'])} s after it started" if ex else "no claude came up"
+    who = "its launcher or claude" if e.get("launcher") else "claude"  # one that ends before its exec: its own code
+    why = f"{who} exited {ex[0]} {max(0, ex[1] - e['last_on'])} s after it started" if ex else (
+        "no claude came up" + (f" (launcher {tilde(str(e['launcher']))} must end in exec claude \"$@\")" if e.get("launcher") else ""))
     msg = f"{e['tmux']}: tmux session started, but {why} (see: tmux attach -t ={e['tmux']})"
     # on stderr, as every failure: the page shows it (stdout is for what was done)
     print(f"asctl: {msg}", file=sys.stderr, flush=True)
@@ -1607,6 +1714,9 @@ def _restart(id4, outside=False, expect=None, force_memory=False):
     if expect is not None and kind != expect:
         now = KINDS.get(kind) or state_of(e, lv)[0]
         raise RegistryError(f"it changed since the page showed it: now {now}; nothing was done")
+    why = launcher_refused(e)  # before anything is ended: a restart never leaves it off for it
+    if why:
+        raise RegistryError(why)
     if kind == "duplicate":
         if outside:
             raise RegistryError("two or more claudes hold its conversation: asctl restart without --outside "
@@ -1895,6 +2005,28 @@ def cmd_cwd(args):
     return 0
 
 
+def cmd_launcher(args):
+    p = None if args.path == "-" else launcher_arg(args.path)
+    id4 = registry.find(registry.load(), args.id)["id4"]
+    with registry.entry_lock(id4, wait=True):  # after a start or stop that is running
+        e = registry.find(registry.load(), id4)
+        now, _ = state_of(e, live.live())
+        if not now.startswith("off"):
+            raise RegistryError(f"{e['tmux']} is {now}: its launcher changes only while it is off")
+        was = e.get("launcher")
+        if was == p:
+            out(f"{e['tmux']}: launcher {tilde(p) if p else 'none'} already; nothing changed")
+            return 0
+        with registry.changing() as data:
+            e = registry.find(data, id4)
+            if p:
+                e["launcher"] = p
+            else:
+                e.pop("launcher", None)
+    say("launcher", e, f"{e['tmux']}: launcher {tilde(p) if p else 'none'} (was {tilde(was) if was else 'none'})")
+    return 0
+
+
 def cmd_forget(args):
     id4 = registry.find(registry.load(), args.id)["id4"]
     with registry.entry_lock(id4, wait=True), registry.changing() as data:
@@ -2040,6 +2172,7 @@ def main(argv=None):
     a.add_argument("--name")
     a.add_argument("--whole-session", action="store_true")
     a.add_argument("--cwd", help="a past conversation's folder, when the one it was started in is not known or gone")
+    a.add_argument("--launcher", help="run this in claude's place, with claude's arguments (asctl launcher)")
     a.set_defaults(f=cmd_fav)
     a = sub.add_parser("new")
     a.add_argument("folder")
@@ -2047,6 +2180,7 @@ def main(argv=None):
     a.add_argument("--mode", choices=list(registry.MODES), default="auto")
     a.add_argument("--rc", action="store_true")
     a.add_argument("--force-memory", action="store_true")
+    a.add_argument("--launcher", help="run this in claude's place, with claude's arguments (asctl launcher)")
     a.set_defaults(f=cmd_new)
     a = sub.add_parser("trust")
     a.add_argument("id")
@@ -2077,6 +2211,10 @@ def main(argv=None):
     a.add_argument("id")
     a.add_argument("folder")
     a.set_defaults(f=cmd_cwd)
+    a = sub.add_parser("launcher")
+    a.add_argument("id")
+    a.add_argument("path", help="a file in your home run in claude's place (it ends in exec claude \"$@\"), or - for none")
+    a.set_defaults(f=cmd_launcher)
     a = sub.add_parser("off")
     a.add_argument("id")
     a.add_argument("--force", action="store_true")
