@@ -88,14 +88,18 @@ src=""; [ -n "$name" ] || { name="${PWD##*/}-1a"; src=',"nameSource":"derived"';
 trusted="$HOME/fake-trusted"
 if ! grep -qxF "$PWD" "$trusted" 2>/dev/null; then
 	sel=0
-	draw() {
-		clear
+	frame() {
 		[ ! -e "$HOME/fake-quote-above" ] || printf '%s\n' " > why does it show this?" " ❯ Yes, I trust this folder" " (quoted)" ""
 		printf '%s\n' " Accessing workspace:" "" " $PWD" "" " Quick safety check: Is this a project you created or one you trust?" ""
 		if [ $sel = 0 ]; then printf '%s\n' " ❯ No, exit" "   Yes, I trust this folder"
 		else printf '%s\n' "   No, exit" " ❯ Yes, I trust this folder"; fi
 		printf '%s\n' "" " Enter to confirm · Esc to cancel"
 	}
+	# Each frame drawn over the one before in one write (home, each line then erase to its end,
+	# erase below), as Claude Code redraws: never a blank screen between two frames, which a
+	# capture could take for a screen with no trust prompt.
+	draw() { local s; s=$(frame); printf '\e[H%s\e[K\n\e[J' "${s//$'\n'/$'\e[K\n'}"; }
+	clear
 	draw
 	while IFS= read -rsn1 k; do
 		if [ "$k" = $'\e' ]; then
