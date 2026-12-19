@@ -11,6 +11,34 @@ Each version's **Upgrading** says what to do beyond installing it. Each version 
 (`vX.Y.Z`) and a GitHub Release with the same notes; install one from its source archive, as the
 README's Updating says.
 
+From 1.9.1, each version's **Claude Code** names the Claude Code versions that version was checked
+with on real claudes (the test suites drive a fake one), or says it was not, when nothing in it
+touches how asctl talks to claude.
+
+## v1.9.1 — 2026-12-19 — Remote control turned on in a running claude no longer sends a message
+
+### Fixed
+- **Turning remote control on in a running claude no longer sends its title to Claude as a
+  message.** Since Claude Code 2.1.347, `/remote-control <text>` turns remote control on and also
+  sends the text to Claude as a prompt. asctl typed `/remote-control <title>` for `asctl rc ID
+  on`, the page's remote control switch and `asctl rc ID renew`, so with Claude Code 2.1.347 and
+  later the title started a turn in that claude and did not become claude.ai's title. asctl now
+  types `/remote-control` alone, only once the command menu would take it on Enter (as rc off
+  already did), and confirms remote control from claude's session file. claude.ai titles the
+  session with claude's own name, the favorite's tmux session name. A favorite with another title
+  (`--title`) is told that claude.ai shows claude's name until its next start, which sets the
+  title (`asctl restart ID`). When Claude Code asks its one-time "Enable Remote Control" question
+  instead, asctl closes it with Esc, chooses nothing, and says to answer it once in that claude.
+  Turning it off and starting a claude are unchanged. The page's New claude.ai session question
+  names claude's own name.
+
+### Claude Code
+Checked with real claudes on Claude Code 2.1.340 (before 2.1.347's change) and 2.1.353.
+
+### Upgrading
+Install the release as usual. Users keep their favorites, settings and event log, and run nothing
+(this release changes no unit); a running dashboard moves to it by itself.
+
 ## v1.9.0 — 2026-12-17 — A deleted conversation said; Keep conversations; a favorite's launcher
 
 ### New
