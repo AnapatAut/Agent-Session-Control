@@ -1095,7 +1095,7 @@ function renewAct(e, ref, live, wait) {
   if (!live) return [];
   return [btn("New claude.ai session", "", async () => {
     if (!await ask({ title: `New claude.ai session for ${e.tmux}?`, ok: "New session",
-      text: `Remote control goes off and on again: claude.ai gets a new session named ${e.rc_title || e.tmux}. `
+      text: `Remote control goes off and on again: claude.ai gets a new session named ${e.claude_name || e.tmux}. `
             + "The old claude.ai link stops working; the conversation goes on. Done only while claude is idle." })) return;
     await act({ action: "rc_renew", ...ref });
   }, wait)];

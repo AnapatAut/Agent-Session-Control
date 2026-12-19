@@ -33,14 +33,14 @@ asc/registry.py %%%     if not t or t.startswith("-"): %%%     if not t: %%% a t
 asc/rclive.py %%%     if now["status"] != "idle": %%%     if now["status"] == "busy" and False: %%% busy: nothing typed %%% rc_now
 asc/rclive.py %%%         return "its pane is in copy mode" %%%         pass %%% copy mode: nothing typed %%% rc_now
 asc/rclive.py %%%     if t: %%%     if False: %%% text in its prompt: nothing typed, the setting saved for the next start %%% rc_now
-asc/rclive.py %%% plain(DIM.sub("", lines[i])) %%% plain(lines[i]) %%% a dim placeholder counts as an empty prompt %%% rc_now
-asc/rclive.py %%% why = enter(s, f"{CMD} {title}" if on else CMD, %%% why = enter(s, CMD, %%% rc on: /remote-control with its title typed, confirmed from the session file %%% rc_now
+asc/rclive.py %%% plain(DIM.sub("", lines[i])) %%% plain(lines[i]) %%% a dim placeholder counts as an empty prompt; the title claude's own name: nothing more said %%% rc_now
+asc/rclive.py %%% why = enter(s, CMD, lambda scr, before: offers(pane, before)) %%% why = enter(s, CMD + " Slow chat", lambda scr, before: offers(pane, before)) %%% rc on: /remote-control alone (Claude Code 2.1.347 sends any text after it to Claude), confirmed from the session file; a title not claude's name said as from its next start %%% rc_now
 asc/rclive.py %%%  and RULE.fullmatch(p[i + 1]): %%% : %%% rc off: the dialog, Disconnect selected and confirmed %%% rc_now
 asc/cli.py %%%         s = None if args.next_start else live_in(e) %%%         s = live_in(e) %%% --next-start: only the setting %%% rc_now
 asc/cli.py %%%         elif s["rc"] == on: %%%         elif False: %%% rc on while live: nothing typed %%% rc_now
 asc/rclive.py %%%     if prompt_text(scr) != cmd: %%%     if False: %%% the prompt not showing the command as typed: Enter not pressed, text not ours left alone %%% rc_menu
-asc/rclive.py %%% if entries(scr, before) else None %%% if False else None %%% on: a menu above the box: Enter not pressed %%% rc_menu
-asc/rclive.py %%% if entries(scr, before) else None %%% if changed(scr, before) else None %%% rc on: /remote-control with its title typed, confirmed from the session file %%% rc_now
+asc/rclive.py %%% if entries(scr, before) else None %%% if False else None %%% rename: not when a menu above the box would take Enter %%% rc_menu
+asc/rclive.py %%% if entries(scr, before) else None %%% if changed(scr, before) else None %%% rename, its claude.ai title confirmed by claude's log: said %%% rc_title
 asc/rclive.py %%%     if wait_for(lambda: offers_cmd(screen(pane), before), timeout): %%%     if True: %%% off: another command marked first in the menu: Enter not pressed, the prompt cleared, what it offered named %%% rc_menu_off
 asc/rclive.py %%% ENTRY = re.compile(r"\s+(?:(❯)\s*)? %%% ENTRY = re.compile(r"\s*(?:(❯)\s*)? %%% menu detection: a prompt in the transcript (not indented) is not a menu entry %%% rc_now
 asc/rclive.py %%% return marked[0] if len(marked) == 1 else %%% return marked[0] if marked else %%% menu detection: two entries marked (one a quote in claude's answer): asctl cannot tell %%% rc_now
@@ -54,7 +54,7 @@ asc/rclive.py %%%             n += f.read(tail).count(text) %%%             n = 
 asc/cli.py %%%             why, title = rename_live(e, s, new) %%%             why, title = None, "" %%% rename: not when a menu above the box would take Enter %%% rc_menu
 asc/cli.py %%%     if rc and (e.get("rc_title") %%%     if False and (e.get("rc_title") %%% a start with rc sends its name to claude.ai (/rename, once rc is up) %%% restart_name
 asc/rclive.py %%%     if t is not None and cmd.startswith(t): %%%     if t is not None: %%% the prompt not showing the command as typed: Enter not pressed, text not ours left alone %%% rc_menu
-asc/rclive.py %%%             if not dialog_open(pid, scr) or selected(scr, DISCONNECT): %%%             if not dialog_open(pid, scr): %%% rc off: the dialog, Disconnect selected and confirmed %%% rc_now
+asc/rclive.py %%%         if not dialog_open(pid, scr) or selected(scr, DISCONNECT): %%%         if not dialog_open(pid, scr): %%% rc off: the dialog, Disconnect selected and confirmed %%% rc_now
 asc/rclive.py %%%     l = next((l for l in reversed(bottom(scr)) if label in l), "") %%%     l = next((l for l in bottom(scr) if "❯" in l and label in l), "") %%% off: a slow dialog, its lines quoted in the transcript: waited for the dialog itself %%% rc_menu
 asc/rclive.py %%%     return status(pid) == "waiting" and prompt_text(scr) is None and %%%     return %%% off: a slow dialog, its lines quoted in the transcript: waited for the dialog itself %%% rc_menu
 asc/cli.py %%%     return FOLLOW.get(m) or own %%%     return m or own %%% mode: default (manual's old name) starts as manual %%% main
@@ -193,7 +193,7 @@ asc/rclive.py %%%     while (time.monotonic() - since < quiet or part(t)) and %%
 asc/rclive.py %%% t is not None and t != typed and %%% t is not None and %%% settled: all of what was typed, or other text, is taken once it stops changing %%% rc_slow
 asc/rclive.py %%% and t != typed and typed.startswith(t) %%% and t != typed %%% settled: all of what was typed, or other text, is taken once it stops changing %%% rc_slow
 asc/rclive.py %%% *["BSpace"] * len(cmd)) %%% *["BSpace"] * len(t)) %%% take back, a slow claude: the whole command removed once its prompt stopped changing %%% rc_slow
-asc/rclive.py %%%             if not wait_for(lambda: marked(steady(pane)) != was, 5):⏎                tmuxctl.send_pane(pane, "Escape")⏎                return "its dialog did not show the selection move; closed it"⏎ %%%             time.sleep(0.3)⏎ %%% rc off, a dialog redrawn late: Disconnect chosen, one Up at a time %%% rc_slow_typed
+asc/rclive.py %%%         if not wait_for(lambda: marked(steady(pane)) != was, 5):⏎            tmuxctl.send_pane(pane, "Escape")⏎            return "its dialog did not show the selection move; closed it"⏎ %%%         time.sleep(0.3)⏎ %%% rc off, a dialog redrawn late: Disconnect chosen, one Up at a time %%% rc_slow_typed
 asc/rclive.py %%% if t is not None and cmd.startswith(t): %%% if t and cmd.startswith(t): %%% take back, nothing drawn yet: removed as it shows %%% rc_slow_seen
 asc/rclive.py %%%     why = typed_in(s, since)⏎    if why:⏎        return why⏎ %%%     why = None⏎ %%% rc on: not when someone at its tmux session typed just now %%% rc_slow_seen
 asc/rclive.py %%%     if any(a >= since for a in acts): %%%     if False: %%% rc on: not when someone at its tmux session typed just now %%% rc_slow_seen
@@ -430,11 +430,11 @@ asc/cli.py %%%     if title == "its remote control is off": %%%     if False: %%
 asc/cli.py %%%         elif title:  # sent, and claude took it %%%         elif False:  # sent, and claude took it %%% a start whose name claude.ai does not confirm as its title: said, not owed again %%% rc_title
 asc/cli.py %%%     return rename_live(e, s, name) %%%     return rclive.rename(s, name), "" %%% a start whose name claude.ai does not confirm as its title: said, not owed again %%% rc_title
 asc/cli.py %%%         if not s["rc"] or not was: %%%         if False: %%% rc renew with its remote control off: refused %%% rc_title
-asc/cli.py %%%         why = rclive.switch(s, False, title) %%%         why = None %%% rc renew: rc off, then on with its title: a new claude.ai session, the same claude %%% rc_title
+asc/cli.py %%%         why = rclive.switch(s, False) %%%         why = None %%% rc renew: rc off, then on (/remote-control alone, claude.ai takes claude's name): a new claude.ai session, the same claude %%% rc_title
 asc/cli.py %%%         if not now or now == was: %%%         if False: %%% rc renew that comes back on the same claude.ai session: said, not taken for a new one %%% rc_title
 asc/cli.py %%%         if args.title is not None or args.next_start: %%%         if False: %%% rc renew takes no title (it uses its own) %%% rc_title
 asc/cli.py %%%             raise RegistryError(f"{e['tmux']}: no claude of it runs in its tmux session; nothing was done") %%%             pass %%% rc renew with no claude running: refused %%% rc_title
-asc/live.py %%%              "bridge": raw.get("bridgeSessionId")[:100] if isinstance(raw.get("bridgeSessionId"), str) else None, %%%              "bridge": None, %%% rc renew: rc off, then on with its title: a new claude.ai session, the same claude %%% rc_title
+asc/live.py %%%              "bridge": raw.get("bridgeSessionId")[:100] if isinstance(raw.get("bridgeSessionId"), str) else None, %%%              "bridge": None, %%% rc renew: rc off, then on (/remote-control alone, claude.ai takes claude's name): a new claude.ai session, the same claude %%% rc_title
 asc/watch.py %%%                    + (", " if title == "" else "; ") + cli.title_note(e, title)) %%%                    + ", its title too") %%% the watcher's rename: its claude.ai title not claimed when not confirmed %%% rc_title
 asc/watch.py %%%     why, title = cli.rename_live(e, s, pend) %%%     why, title = rclive.rename(s, pend), "" %%% the watcher's rename: its claude.ai title not claimed when not confirmed %%% rc_title
 asc/cli.py %%%     if type(pid) is not int or type(at) not in (int, float) or not -5 < time.time() - at <= MARK_S: %%%     if type(pid) is not int or type(at) not in (int, float): %%% a marker counts only while its asctl runs (its pid and process start) and for 120 s; only its own process removes it %%% marks
@@ -603,3 +603,13 @@ asc/cli.py %%%     who = "its launcher or claude" if e.get("launcher") else "cla
 asc/cli.py %%%         "no claude came up" + (f" (launcher {tilde(str(e['launcher']))} must end in exec claude \"$@\")" if e.get("launcher") else "")) %%%         "no claude came up") %%% no claude came up from a launcher: said it must end in exec claude %%% launcher
 asc/events.py %%% "setup", "launcher", "trusted" %%% "setup", "trusted" %%% launcher -: cleared and logged; again: nothing changed, not logged %%% launcher
 asc/cli.py %%% "forget", "cwd", "launcher"} %%% "forget", "cwd"} %%% launcher: a file that fails the check refused (logged), nothing changed %%% launcher
+asc/rclive.py %%%     return status(pid) == "waiting" and prompt_text(steady(pane)) is None %%%     return False %%% rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said %%% rc_now
+asc/rclive.py %%%         if not wait_for(lambda: (session(pid) or {}).get("rc") or asked(pid, pane), confirm): %%%         if not wait_for(lambda: (session(pid) or {}).get("rc"), confirm): %%% rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said %%% rc_now
+asc/rclive.py %%%         if (session(pid) or {}).get("rc"):⏎            return None⏎ %%%         pass⏎ %%% rc on: /remote-control alone (Claude Code 2.1.347 sends any text after it to Claude), confirmed from the session file; a title not claude's name said as from its next start %%% rc_now
+asc/rclive.py %%%         tmuxctl.send_pane(pane, "Escape")  # its user's question, not asctl's to answer: nothing chosen %%%         pass %%% rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said %%% rc_now
+asc/rclive.py %%% why = enter(s, CMD, lambda scr, before: offers(pane, before)) %%% why = enter(s, CMD, lambda scr, before: None) %%% on: another command marked first in the menu: Enter not pressed, the prompt cleared %%% rc_menu
+asc/cli.py %%%     if s["name"] == title:⏎        return ""⏎ %%%     if False:⏎        return ""⏎ %%% a dim placeholder counts as an empty prompt; the title claude's own name: nothing more said %%% rc_now
+asc/cli.py %%% now = f"its claude's own name {s['name']!r}" if s["name"] else %%% now = f"its claude's own name {s['name']!r}" if False else %%% rc on: /remote-control alone (Claude Code 2.1.347 sends any text after it to Claude), confirmed from the session file; a title not claude's name said as from its next start %%% rc_now
+asc/cli.py %%% (", live now" + live_title(e, s) if on else ", off now") %%% (", live now" if on else ", off now") %%% rc on: /remote-control alone (Claude Code 2.1.347 sends any text after it to Claude), confirmed from the session file; a title not claude's name said as from its next start %%% rc_now
+asc/cli.py %%% + ("" if note else f", title {title!r}") %%% + f", title {title!r}" %%% rc renew, a title other than claude's name: a new claude.ai session, claude.ai's title said as claude's name until its next start %%% rc_title
+asc/cli.py %%% + " (the old one ended)" + note) %%% + " (the old one ended)") %%% rc renew, a title other than claude's name: a new claude.ai session, claude.ai's title said as claude's name until its next start %%% rc_title

@@ -1187,8 +1187,9 @@ echo "== rc now: typed into an idle claude (asc/rclive.py)"
 pane=$(tm list-panes -t "=rcnow-$idr:" -F '#{pane_id}')
 bridge() { jq -r 'select(.name == "rcnow-'"$idr"'") | .bridgeSessionId // ""' "$HOME"/.claude/sessions/*.json; }
 screen() { tm capture-pane -p -t "$pane"; }
-out=$(asctl rc "$idr" on); seen 'live now' <<<"$out" && [ -n "$(bridge)" ] && seen -x "pid=[0-9]* line: /remote-control My chat" "$HOME/claude-args.log" \
-	&& ok "rc on: /remote-control with its title typed, confirmed from the session file" || bad "rc on: /remote-control with its title typed, confirmed from the session file" "rc on live: $out / $(bridge) / $(screen | tail -6 | tr "\n" "|")"
+out=$(asctl rc "$idr" on); [ "$out" = "rcnow-$idr: rc on, title 'My chat', live now; claude.ai's title is its claude's own name 'rcnow-$idr' until its next start, which sets 'My chat' (asctl restart $idr)" ] \
+	&& [ -n "$(bridge)" ] && seen -x "pid=[0-9]* line: /remote-control" "$HOME/claude-args.log" && ! seen 'message: ' "$HOME/claude-args.log" \
+	&& ok "rc on: /remote-control alone (Claude Code 2.1.347 sends any text after it to Claude), confirmed from the session file; a title not claude's name said as from its next start" || bad "rc on: /remote-control alone (Claude Code 2.1.347 sends any text after it to Claude), confirmed from the session file; a title not claude's name said as from its next start" "rc on live: $out / $(bridge) / $(screen | tail -6 | tr "\n" "|")"
 out=$(asctl rc "$idr" on); seen 'live already' <<<"$out" && [ "$(grep -c 'line: /remote-control' "$HOME/claude-args.log")" = 1 ] && ok "rc on while live: nothing typed" || bad "rc on while live: nothing typed" "rc on again: $out"
 out=$(asctl rc "$idr" off); seen 'off now' <<<"$out" && [ -z "$(bridge)" ] && seen 'rc: disconnected' "$HOME/claude-args.log" && [ "$(jqe ".entries[\"$idr\"].rc")" = false ] \
 	&& ok "rc off: the dialog, Disconnect selected and confirmed" || bad "rc off: the dialog, Disconnect selected and confirmed" "rc off live: $out / $(bridge)"
@@ -1202,11 +1203,19 @@ rm -f "$HOME/fake-busy"; flagged
 tm copy-mode -t "$pane"
 out=$(asctl rc "$idr" on); seen 'not changed now: its pane is in copy mode' <<<"$out" && [ -z "$(bridge)" ] && ok "copy mode: nothing typed" || bad "copy mode: nothing typed" "copy mode: $out"
 tm send-keys -t "$pane" -X cancel
-out=$(asctl rc "$idr" on --next-start); seen 'from its next start$' <<<"$out" && [ -z "$(bridge)" ] && ok "--next-start: only the setting" || bad "--next-start: only the setting" "--next-start: $out"
+touch "$HOME/fake-rc-ask"
+out=$(asctl rc "$idr" on); seen -F "from its next start; not changed now: Claude Code asked a question instead (its one-time Enable Remote Control?); closed it, nothing chosen: answer it once in its pane (/remote-control there)" <<<"$out" \
+	&& [ -z "$(bridge)" ] && seen 'rc: asked, closed' "$HOME/claude-args.log" && ! seen 'rc: asked, enabled' "$HOME/claude-args.log" \
+	&& python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import rclive; sys.exit(rclive.prompt_text(rclive.steady(sys.argv[2])) != "")' "$REPO" "$pane" \
+	&& ok "rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said" || bad "rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said" "asked: $out / bridge $(bridge) / $(grep 'asked' "$HOME/claude-args.log") / $(screen | grep -v '^$' | tail -6 | tr "\n" "|")"
+rm -f "$HOME/fake-rc-ask"
+out=$(asctl rc "$idr" on --title "rcnow-$idr" --next-start); seen 'from its next start$' <<<"$out" && [ -z "$(bridge)" ] && ok "--next-start: only the setting" || bad "--next-start: only the setting" "--next-start: $out"
 touch "$HOME/fake-hint"; tm send-keys -t "$pane" x BSpace; sleep 0.5
-screen | seen 'Try "fix lint"' && out=$(asctl rc "$idr" on) && seen 'live now' <<<"$out" && [ -n "$(bridge)" ] && ok "a dim placeholder counts as an empty prompt" || bad "a dim placeholder counts as an empty prompt" "placeholder: $out"
+screen | seen 'Try "fix lint"' && out=$(asctl rc "$idr" on) && [ "$out" = "rcnow-$idr: rc on, title 'rcnow-$idr', live now" ] && [ -n "$(bridge)" ] \
+	&& ok "a dim placeholder counts as an empty prompt; the title claude's own name: nothing more said" || bad "a dim placeholder counts as an empty prompt; the title claude's own name: nothing more said" "placeholder: $out"
 rm -f "$HOME/fake-hint"
-[ "$(grep 'line: ' "$HOME/claude-args.log" | grep -vc 'line: /rename ')" = 3 ] && ok "nothing else ever reached its prompt (rc now: three rc lines, besides /rename)" || bad "nothing else ever reached its prompt (rc now: three rc lines, besides /rename)" "lines: $(grep 'line: ' "$HOME/claude-args.log")"
+[ "$(grep 'line: ' "$HOME/claude-args.log" | grep -vc 'line: /rename ')" = 4 ] && [ "$(grep -c 'line: /remote-control$' "$HOME/claude-args.log")" = 4 ] && ! seen 'message: ' "$HOME/claude-args.log" \
+	&& ok "nothing else ever reached its prompt (rc now: four /remote-control alone, besides /rename; no message)" || bad "nothing else ever reached its prompt (rc now: four /remote-control alone, besides /rename; no message)" "lines: $(grep 'line: \|message: ' "$HOME/claude-args.log")"
 asctl off "$idr" --force >/dev/null; asctl forget "$idr" >/dev/null
 }
 
@@ -1271,8 +1280,8 @@ bridge() { jq -r 'select(.name == "rcmenu-'"$idr"'") | .bridgeSessionId // ""' "
 screen() { tm capture-pane -p -t "$pane"; }
 empty() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import rclive; sys.exit(rclive.prompt_text(rclive.screen(sys.argv[2])) != "")' "$REPO" "$pane"; }
 touch "$HOME/fake-menu-above" "$HOME/fake-plugins" "$HOME/fake-menu-on"; tm send-keys -t "$pane" x BSpace; sleep 0.5
-out=$(asctl rc "$idr" on); seen 'not changed now: a command menu opened at its prompt; nothing was sent' <<<"$out" && [ -z "$(bridge)" ] && empty \
-	&& ok "on: a menu above the box: Enter not pressed" || bad "on: a menu above the box: Enter not pressed" "menu above, on: $out"
+out=$(asctl rc "$idr" on); seen 'live now' <<<"$out" && [ -n "$(bridge)" ] && empty \
+	&& ok "on: the menu above the box, plugin lines around it, a menu that stays open: the entry Enter takes found, live" || bad "on: the menu above the box, plugin lines around it, a menu that stays open: the entry Enter takes found, live" "menu above, on: $out / $(screen | tail -12 | tr "\n" "|")"
 nm=$(jqe ".entries[\"$idr\"].name")
 out=$(asctl rename "$idr" talkx 2>&1); seen 'a command menu opened at its prompt; nothing was sent' <<<"$out" && ! seen 'line: /rename talkx' "$HOME/claude-args.log" \
 	&& ok "rename: not when a menu above the box would take Enter" || bad "rename: not when a menu above the box would take Enter" "rename, menu above: $out"
@@ -1283,15 +1292,19 @@ touch "$HOME/fake-slow-dialog"
 out=$(asctl rc "$idr" off); seen 'off now' <<<"$out" && [ -z "$(bridge)" ] && empty \
 	&& ok "off: a slow dialog, its lines quoted in the transcript: waited for the dialog itself" || bad "off: a slow dialog, its lines quoted in the transcript: waited for the dialog itself" "slow dialog: $out / $(screen | tail -4)"
 rm -f "$HOME/fake-slow-dialog"
-out=$(asctl rc "$idr" on --title "a@b"); seen 'not changed now: its title has characters asctl does not type' <<<"$out" && [ -z "$(bridge)" ] && ok "a title with @ (a file menu) is not typed" || bad "a title with @ (a file menu) is not typed" "title @: $out"
+n0=$(grep -c 'line: ' "$HOME/claude-args.log")
+out=$(asctl rc "$idr" on --title "a@b"); seen -F "live now; claude.ai's title is its claude's own name 'rcmenu-$idr' until its next start, which sets 'a@b'" <<<"$out" && [ -n "$(bridge)" ] \
+	&& [ "$(grep -c 'line: ' "$HOME/claude-args.log")" = $((n0 + 1)) ] && [ "$(grep 'line: ' "$HOME/claude-args.log" | tail -1 | sed 's/.*line: //')" = /remote-control ] \
+	&& ok "a title is never typed (a@b could open a file menu): /remote-control alone, the title from its next start" || bad "a title is never typed (a@b could open a file menu): /remote-control alone, the title from its next start" "title @: $out"
+asctl rc "$idr" off >/dev/null; [ -z "$(bridge)" ] || stop "rc off again for rc menus"
 asctl rc "$idr" on --title "x;" >/dev/null 2>&1 && bad "a title ending with ; refused (tmux would drop it)" "a title ending with ; accepted" || ok "a title ending with ; refused (tmux would drop it)"
 asctl rc "$idr" on --title "My chat" --next-start >/dev/null
-touch "$HOME/fake-menu-on"
-out=$(asctl rc "$idr" on); seen 'not changed now: a command menu opened at its prompt; nothing was sent' <<<"$out" && [ -z "$(bridge)" ] && empty \
-	&& ok "on: a menu under the prompt: Enter not pressed, the prompt cleared" || bad "on: a menu under the prompt: Enter not pressed, the prompt cleared" "menu on: $out"
-rm -f "$HOME/fake-menu-on"
+touch "$HOME/fake-menu-first"
+out=$(asctl rc "$idr" on); seen "not changed now: its command menu did not offer /remote-control for Enter (it offered: ❯ /remote-controller   a plugin's command); nothing was sent" <<<"$out" && [ -z "$(bridge)" ] && empty \
+	&& ! seen 'remote-controller' "$HOME/claude-args.log" && ok "on: another command marked first in the menu: Enter not pressed, the prompt cleared" || bad "on: another command marked first in the menu: Enter not pressed, the prompt cleared" "menu first, on: $out"
+rm -f "$HOME/fake-menu-first"
 touch "$HOME/fake-mangle"
-out=$(asctl rc "$idr" on); seen "its prompt now holds 'x/remote-control My chat'; check it" <<<"$out" && [ -z "$(bridge)" ] && screen | seen 'x/remote-control My chat' \
+out=$(asctl rc "$idr" on); seen -F "not changed now: its prompt did not show the command as typed; nothing was sent, but its prompt now holds 'x/remote-control'; check it" <<<"$out" && [ -z "$(bridge)" ] && screen | seen 'x/remote-control' \
 	&& ok "the prompt not showing the command as typed: Enter not pressed, text not ours left alone" || bad "the prompt not showing the command as typed: Enter not pressed, text not ours left alone" "mangle: $out"
 rm -f "$HOME/fake-mangle"
 # shellcheck disable=SC2046  # one key name per word, on purpose
@@ -1300,7 +1313,8 @@ touch "$HOME/fake-two-lines"; tm send-keys -t "$pane" x BSpace; sleep 0.5
 out=$(asctl rc "$idr" on); seen "not changed now: its screen does not show claude's prompt" <<<"$out" && [ -z "$(bridge)" ] \
 	&& ok "a prompt of two lines (the first empty) is not empty" || bad "a prompt of two lines (the first empty) is not empty" "two lines: $out"
 rm -f "$HOME/fake-two-lines"; tm send-keys -t "$pane" x BSpace; sleep 0.5
-[ "$(grep 'line: ' "$HOME/claude-args.log" | grep -vc 'line: /rename ')" = 2 ] && ok "rc menus: nothing else ever reached its prompt (two rc lines, besides /rename)" || bad "rc menus: nothing else ever reached its prompt (two rc lines, besides /rename)" "lines entered: $(grep 'line: ' "$HOME/claude-args.log")"
+[ "$(grep 'line: ' "$HOME/claude-args.log" | grep -vc 'line: /rename ')" = 4 ] && [ "$(grep -c 'line: /remote-control$' "$HOME/claude-args.log")" = 4 ] && ! seen 'message: ' "$HOME/claude-args.log" \
+	&& ok "rc menus: nothing else ever reached its prompt (four /remote-control alone, besides /rename; no message)" || bad "rc menus: nothing else ever reached its prompt (four /remote-control alone, besides /rename; no message)" "lines entered: $(grep 'line: \|message: ' "$HOME/claude-args.log")"
 }
 
 case_events() {
@@ -1514,7 +1528,7 @@ lines() { grep -c 'line: ' "$HOME/claude-args.log"; }
 take_back_held() {
 	python3 -I -c 'import sys, os, threading; sys.path.insert(0, sys.argv[1]); from asc import rclive
 threading.Timer(4.5, os.remove, [sys.argv[4]]).start()
-print(rclive.take_back(sys.argv[2], sys.argv[3], lambda: None))' "$REPO" "$spane" "/remote-control Slow chat" "$HOME/fake-echo-stall"
+print(rclive.take_back(sys.argv[2], sys.argv[3], lambda: None))' "$REPO" "$spane" "/remote-control" "$HOME/fake-echo-stall"
 }
 attached() { [ "$(tm list-clients -t "=slow-$ids" -F x | wc -l)" = 1 ]; }
 poll 5 slow_empty || stop "an empty prompt in the slow claude"
@@ -1541,11 +1555,11 @@ grep -qx held <<<"$st" && ok "settled: a start of what was typed, or none of it 
 # (2 s) and then for its prompt to stop changing (1.5 s); a start of it shown, the rest is on its
 # way, and asctl waits on (up to 10 s from when it began to wait, 2 s after typing)
 echo "5 4.5" > "$HOME/fake-echo-stall"
-out=$(asctl rc "$ids" on --title "Slow chat"); seen 'live now' <<<"$out" && [ -n "$(slow_bridge)" ] && seen -x "pid=[0-9]* line: /remote-control Slow chat" "$HOME/claude-args.log" && slow_empty \
+out=$(asctl rc "$ids" on --title "Slow chat"); seen 'live now' <<<"$out" && [ -n "$(slow_bridge)" ] && seen -x "pid=[0-9]* line: /remote-control" "$HOME/claude-args.log" && slow_empty \
 	&& ok "rc on, a slow claude: waited until its prompt stopped changing, then live" || bad "rc on, a slow claude: waited until its prompt stopped changing, then live" "slow on: $out / $(tm capture-pane -p -t "$spane" | tail -4 | tr "\n" "|")"
 rm -f "$HOME/fake-echo-stall"; asctl rc "$ids" off --next-start >/dev/null; slow_clear
 # taken back while 4 characters are drawn, the rest held: the whole command is removed
-n0=$(lines); echo "5 hold" > "$HOME/fake-echo-stall"; tm send-keys -t "$spane" -l "/remote-control Slow chat"
+n0=$(lines); echo "5 hold" > "$HOME/fake-echo-stall"; tm send-keys -t "$spane" -l "/remote-control"
 out=$(take_back_held); sleep 0.5
 [ "$out" = "nothing was sent" ] && slow_empty && [ "$(lines)" = "$n0" ] \
 	&& ok "take back, a slow claude: the whole command removed once its prompt stopped changing" || bad "take back, a slow claude: the whole command removed once its prompt stopped changing" "slow take back: $out / $(slow_prompt)"
@@ -1559,7 +1573,7 @@ slow_setup 22222222-3333-4444-8555-000000000036
 echo "== rc now, a slow claude: a command shown late taken back, or someone at its session"
 n0=$(lines)
 # taken back while nothing of it is drawn yet: removed too, once it shows
-echo "1 hold" > "$HOME/fake-echo-stall"; tm send-keys -t "$spane" -l "/remote-control Slow chat"
+echo "1 hold" > "$HOME/fake-echo-stall"; tm send-keys -t "$spane" -l "/remote-control"
 out=$(take_back_held); sleep 2  # it shows once the flag is gone, then its BSpaces
 [ "$out" = "nothing was sent" ] && slow_empty && [ "$(lines)" = "$n0" ] \
 	&& ok "take back, nothing drawn yet: removed as it shows" || bad "take back, nothing drawn yet: removed as it shows" "none drawn: $out / $(slow_prompt)"
@@ -1590,10 +1604,10 @@ out=$(python3 -I -c 'import sys, time; sys.path.insert(0, sys.argv[1]); from asc
 n = []
 tmuxctl.client_activity = lambda session: [int(time.time())] if n.append(1) or len(n) > 1 else []
 s = {"pid": int(sys.argv[3]), "pane": {"pane_id": sys.argv[2], "session": sys.argv[4]}}
-print(rclive.enter(s, "/remote-control Slow chat", rclive.no_menu))' "$REPO" "$spane" "$cs" "slow-$ids")
+print(rclive.enter(s, rclive.CMD, lambda scr, before: None))' "$REPO" "$spane" "$cs" "slow-$ids")
 sleep 0.5
 [ "$out" = "someone typed in its tmux session just now; nothing was sent, but what asctl typed is left in its prompt (someone typed there too); check it" ] \
-	&& [ "$(slow_prompt)" = "/remote-control Slow chat" ] && [ "$(lines)" = "$n0" ] \
+	&& [ "$(slow_prompt)" = "/remote-control" ] && [ "$(lines)" = "$n0" ] \
 	&& ok "someone typed while asctl typed: no Enter, its prompt left as it is" || bad "someone typed while asctl typed: no Enter, its prompt left as it is" "typed meanwhile: $out / $(slow_prompt)"
 slow_clear
 # its dialog redrawn late after each arrow key (a busy host): each Up seen to take effect before
@@ -3156,8 +3170,9 @@ PY
 b0=$(brid "$cr")
 out=$(asctl rc "$ir" renew 2>&1); b1=$(brid "$cr")
 [ "$out" = "rcb-$ir: rc renewed: a new claude.ai session, title 'rcb-$ir' (the old one ended)" ] && [ -n "$b1" ] && [ "$b1" != "$b0" ] \
-	&& seen "pid=$cr rc: disconnected" "$HOME/claude-args.log" && seen -F "pid=$cr line: /remote-control rcb-$ir" "$HOME/claude-args.log" && last rc | jq -r .text | seen -F "rc renewed" \
-	&& ok "rc renew: rc off, then on with its title: a new claude.ai session, the same claude" || bad "rc renew: rc off, then on with its title: a new claude.ai session, the same claude" "renew: $out / $b0 -> $b1"
+	&& seen "pid=$cr rc: disconnected" "$HOME/claude-args.log" && [ "$(grep -c "pid=$cr line: /remote-control$" "$HOME/claude-args.log")" = 2 ] && ! seen 'message: ' "$HOME/claude-args.log" \
+	&& last rc | jq -r .text | seen -F "rc renewed" \
+	&& ok "rc renew: rc off, then on (/remote-control alone, claude.ai takes claude's name): a new claude.ai session, the same claude" || bad "rc renew: rc off, then on (/remote-control alone, claude.ai takes claude's name): a new claude.ai session, the same claude" "renew: $out / $b0 -> $b1 / $(grep "pid=$cr" "$HOME/claude-args.log")"
 touch "$HOME/fake-rc-same"
 o=$(errof rc "$ir" renew)
 [ "$o" = "asctl: rcb-$ir: rc renew: its remote control is on again, but on the same claude.ai session; check claude.ai" ] && [ "$(brid "$cr")" = "$b1" ] \
@@ -3184,6 +3199,12 @@ o=$(errof rc "$ir" renew)
 rm -f "$HOME/fake-busy"; flagged
 o=$(errof rc "$ir" renew --title x)
 seen -F "rc renew takes no --title or --next-start" <<<"$o" && ok "rc renew takes no title (it uses its own)" || bad "rc renew takes no title (it uses its own)" "renew --title: $o"
+asctl rc "$ir" on --title "Other chat" --next-start >/dev/null
+b2=$(brid "$cr"); out=$(asctl rc "$ir" renew 2>&1); b3=$(brid "$cr")
+[ "$out" = "rcb-$ir: rc renewed: a new claude.ai session (the old one ended); claude.ai's title is its claude's own name 'rcb-$ir' until its next start, which sets 'Other chat' (asctl restart $ir)" ] \
+	&& [ -n "$b3" ] && [ "$b3" != "$b2" ] && ! seen 'message: ' "$HOME/claude-args.log" \
+	&& ok "rc renew, a title other than claude's name: a new claude.ai session, claude.ai's title said as claude's name until its next start" || bad "rc renew, a title other than claude's name: a new claude.ai session, claude.ai's title said as claude's name until its next start" "renew, other title: $out / $b2 -> $b3"
+asctl rc "$ir" on --title "rcb-$ir" --next-start >/dev/null
 asctl rc "$ir" off >/dev/null
 o=$(errof rc "$ir" renew)
 [ "$o" = "asctl: rcb-$ir: its remote control is not live; nothing was done (asctl rc $ir on)" ] && [ -z "$(brid "$cr")" ] \

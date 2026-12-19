@@ -3,9 +3,9 @@
 One of the two commands asctl types into a running claude (the other: /rename, rename()), and
 only when it cannot land anywhere else: claude idle (its session file), its pane not in copy
 mode, its prompt empty (read from the screen, `capture-pane -e`). After typing, before Enter:
-the prompt shows exactly the command, claude is still idle, and no command menu opened (for on),
-or the menu would take /remote-control on Enter (for off, waited for up to 3 s: a claude with
-many commands draws it after the typed text). Claude draws its menu under the input box
+the prompt shows exactly the command, claude is still idle, and the command menu would take
+/remote-control on Enter (waited for up to 3 s: a claude with many commands draws it after the
+typed text), or, for /rename, no command menu opened. Claude draws its menu under the input box
 (2.1.316) or above it (2.1.318), and a status line or plugins may draw any number of lines on
 either side, some changing on their own; so the menu is never looked for at a place: it is the
 lines that changed since before typing and are shaped like menu entries, and Enter takes the one
@@ -17,12 +17,17 @@ prompt is read once it stopped changing, and while it shows only a start of what
 (the rest on its way), up to a limit. "Not idle" any more is two looks at its session file 0.3 s
 apart (one read while claude writes it is not a change). A claude that went busy, or a slow one,
 can take asctl's BSpaces late: their effect is waited for up to TAKE_BACK_S.
-On: `/remote-control <title>` (always the title: without one claude.ai shows a random name;
-only letters, digits, space, . _ -, as anything else could open a menu or be read by tmux).
+On: `/remote-control` alone, never an argument: since Claude Code 2.1.347 `/remote-control
+<text>` also sends the text to Claude as a message. claude.ai's title is then claude's own name
+(--name at its start, or its last /rename): seen on claude.ai with 2.1.340 and 2.1.353, so no
+/rename follows. A question instead of remote control (Claude Code's one-time "Enable Remote
+Control", on a machine that never accepted it) is closed with Esc, nothing chosen.
 Off: `/remote-control` opens a dialog (Disconnect this session / Show QR code / Continue,
 Continue selected, the session status "waiting"): once that dialog is open at the bottom of
-the screen, Up until Disconnect is selected, checked, then Enter. Either way the change is
-confirmed from the session file (bridgeSessionId). Seen with Claude Code 2.1.316 and 2.1.318.
+the screen, Up until Disconnect is selected, checked, then Enter (2.1.347's `/remote-control
+off` is not typed: an older claude takes "off" as a title). Either way the change is confirmed
+from the session file (bridgeSessionId). Seen with Claude Code 2.1.316, 2.1.318, 2.1.340 and
+2.1.353.
 """
 import glob
 import os
@@ -179,6 +184,12 @@ def dialog_open(pid, scr):
     return status(pid) == "waiting" and prompt_text(scr) is None and any(DISCONNECT in l for l in bottom(scr))
 
 
+def asked(pid, pane):
+    """A question in place of claude's prompt (claude waiting, no input box): after /remote-control
+    for on, Claude Code's one-time "Enable Remote Control" on a machine that never accepted it."""
+    return status(pid) == "waiting" and prompt_text(steady(pane)) is None
+
+
 def guard(s):
     """Why typing into the claude s could go wrong now, or None."""
     now = session(s["pid"])
@@ -323,35 +334,43 @@ def answers(sid, text, tail=1 << 18):
     return n
 
 
-def switch(s, on, title, confirm=10):
-    """Turn remote control of the live claude s on or off now: None when done, else why not."""
-    if on and not TITLE.fullmatch(title):
-        return "its title has characters asctl does not type (only letters, digits, space, . _ -)"
+def switch(s, on, confirm=10):
+    """Turn remote control of the live claude s on or off now: None when done, else why not. Both
+    type /remote-control alone; claude.ai's title is claude's own name (the module's docstring)."""
     pid, pane = s["pid"], s["pane"]["pane_id"]
-    why = enter(s, f"{CMD} {title}" if on else CMD, no_menu if on else lambda scr, before: offers(pane, before))
+    why = enter(s, CMD, lambda scr, before: offers(pane, before))
     if why:
         return why
-    if not on:
-        if not wait_for(lambda: dialog_open(pid, screen(pane)), 5):
-            return "no Disconnect dialog appeared; check the session"
-        for _ in range(3):
-            scr = steady(pane)
-            if not dialog_open(pid, scr) or selected(scr, DISCONNECT):
-                break
-            was = marked(scr)
-            tmuxctl.send_pane(pane, "Up")
-            # a slow claude redraws late: the next look only once the mark has moved, never one Up
-            # more from a screen that does not show the last one yet (Enter could take another)
-            if not wait_for(lambda: marked(steady(pane)) != was, 5):
-                tmuxctl.send_pane(pane, "Escape")
-                return "its dialog did not show the selection move; closed it"
+    if on:
+        if not wait_for(lambda: (session(pid) or {}).get("rc") or asked(pid, pane), confirm):
+            return "typed, but its session file does not show the change yet; check claude.ai"
+        if (session(pid) or {}).get("rc"):
+            return None
+        tmuxctl.send_pane(pane, "Escape")  # its user's question, not asctl's to answer: nothing chosen
+        why = "Claude Code asked a question instead (its one-time Enable Remote Control?); "
+        if not wait_for(lambda: not asked(pid, pane), 5):
+            return why + "Esc did not close it; check the session"
+        return why + "closed it, nothing chosen: answer it once in its pane (/remote-control there)"
+    if not wait_for(lambda: dialog_open(pid, screen(pane)), 5):
+        return "no Disconnect dialog appeared; check the session"
+    for _ in range(3):
         scr = steady(pane)
-        if not dialog_open(pid, scr):
-            return "its dialog closed before Disconnect was chosen; check the session"
-        if not selected(scr, DISCONNECT):
-            tmuxctl.send_pane(pane, "Escape")  # the dialog is open: Esc closes it, nothing chosen
-            return "could not select Disconnect in its dialog; closed it"
-        tmuxctl.send_pane(pane, "Enter")
-    if not wait_for(lambda: (session(pid) or {}).get("rc") == on, confirm):
+        if not dialog_open(pid, scr) or selected(scr, DISCONNECT):
+            break
+        was = marked(scr)
+        tmuxctl.send_pane(pane, "Up")
+        # a slow claude redraws late: the next look only once the mark has moved, never one Up
+        # more from a screen that does not show the last one yet (Enter could take another)
+        if not wait_for(lambda: marked(steady(pane)) != was, 5):
+            tmuxctl.send_pane(pane, "Escape")
+            return "its dialog did not show the selection move; closed it"
+    scr = steady(pane)
+    if not dialog_open(pid, scr):
+        return "its dialog closed before Disconnect was chosen; check the session"
+    if not selected(scr, DISCONNECT):
+        tmuxctl.send_pane(pane, "Escape")  # the dialog is open: Esc closes it, nothing chosen
+        return "could not select Disconnect in its dialog; closed it"
+    tmuxctl.send_pane(pane, "Enter")
+    if not wait_for(lambda: not (session(pid) or {}).get("rc"), confirm):
         return "typed, but its session file does not show the change yet; check claude.ai"
     return None

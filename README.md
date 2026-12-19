@@ -205,7 +205,8 @@ asctl mode 0421 manual      # its own permission mode: auto (default), manual, s
                             # the mode the conversation last ran in, whichever it is (its transcript;
                             # a shift+tab change carries over); this one only when none is found
 asctl rc 0421 on --title "DB work"   # remote control: a running claude at once when idle,
-                            # else from its next start (--next-start: only the setting)
+                            # else from its next start (--next-start: only the setting); a
+                            # title other than its name is set at its next start
 asctl resurrect 0421 on     # bring it back after a reboot (turns rc on; a resurrect start always has rc)
 asctl note 0421 "talks to the API"
 asctl cwd 0421 ~/tools/app  # start it in that folder from now on (checked as for `asctl new`;
@@ -215,7 +216,7 @@ asctl launcher 0421 ~/.local/bin/claude-work
                             # off; - : claude itself again; fav and new take --launcher too)
 asctl rename 0421 db        # db-0421; a running claude, when idle, gets /rename db-0421,
                             # which claude also sends to its claude.ai session (the rc title)
-asctl rc 0421 renew         # a new claude.ai session with its title (rc off and on, when idle)
+asctl rc 0421 renew         # a new claude.ai session with its name (rc off and on, when idle)
 asctl restart 0421          # its claude once, in its tmux session (--resume), only when every
                             # claude of it is idle and runs nothing: off and on again; one
                             # outside its tmux session moved into it; a Duplicate: all ended,
@@ -280,14 +281,19 @@ command an argument list (no shell), and a session counts as live only when its 
 claude (named `claude`, or Claude Code's version binary run as claude, as background jobs are)
 and started when Claude Code's session file says. Tests: `tests/asc.sh`.
 
-`asctl rc` on a running favorite types `/remote-control <title>` (or `/remote-control` and
-Disconnect in the dialog it opens) into that claude's own pane, only when claude is idle, the
-pane not in copy mode, the prompt empty and nobody typing at its tmux session (no key from an
-attached client in the last 5 s, nor while it types), and checks the screen and the session
-file before and after. Otherwise it changes only the setting and says why. Claude counts as no
-longer idle after two looks at its session file 0.3 s apart. When something changed before Enter,
-asctl removes what it typed (only that, and only when nobody else typed), waiting up to 15 s for a
-busy or slow claude to take the keys. See `asc/rclive.py`.
+`asctl rc` on a running favorite types `/remote-control` (for off, then Disconnect in the dialog it
+opens) into that claude's own pane, never with text after it: since Claude Code 2.1.347
+`/remote-control <text>` also sends the text to Claude as a message. claude.ai then takes claude's
+own name as the title (its name is the favorite's, from `--name` at its start), so nothing more is
+typed; a title other than its name (`--title`) is set at its next start (`--remote-control
+<title>`), and asctl says so. When Claude Code asks its one-time "Enable Remote Control" question
+instead, asctl closes it with Esc, chooses nothing, and says so. It types only when claude is idle,
+the pane not in copy mode, the prompt empty and nobody typing at its tmux session (no key from an
+attached client in the last 5 s, nor while it types), and checks the screen and the session file
+before and after. Otherwise it changes only the setting and says why. Claude counts as no longer
+idle after two looks at its session file 0.3 s apart. When something changed before Enter, asctl
+removes what it typed (only that, and only when nobody else typed), waiting up to 15 s for a busy or
+slow claude to take the keys. See `asc/rclive.py`.
 
 A rename does not restart: `--resume` reconnects to the conversation's claude.ai session, which
 keeps its title, so only `/rename` changes it. A start with remote control (also a restart,
@@ -296,16 +302,16 @@ rc slow), the name stays owed to claude.ai and the watcher sends it once claude 
 conversation that once ran as a Claude Code
 background job takes that job's recorded name back at every start (`nameSource: "peer"`).
 
-asctl says claude.ai took a title only when claude says so: every start has
-`--debug=bridge --debug-file` with a file of asctl's own (`rc/ID/debug.log` in its state folder,
-cleared at each start; only the lines of claude's remote control), and a `/rename` counts once
-"Session title updated successfully" follows the title claude sent. Claude writes nothing when
-claude.ai does not take one, so asctl then says the title is not confirmed (also after a start).
-A conversation moved from another machine kept the claude.ai session that machine made, and a
-rename sent there did not stick. `asctl rc ID renew` (the page: New claude.ai session) turns
-remote control off and on again while claude is idle: claude.ai gets a new session with its
-title, and the old link stops working. With `--debug`, claude shows "Debug mode enabled" at the
-top of its pane and "Debug" in its footer.
+asctl says claude.ai took a title only when claude says so: every start has `--debug=bridge
+--debug-file` with a file of asctl's own (`rc/ID/debug.log` in its state folder, cleared at each
+start; only the lines of claude's remote control), and a `/rename` counts once "Session title
+updated successfully" follows the title claude sent. Claude writes nothing when claude.ai does not
+take one, so asctl then says the title is not confirmed (also after a start). A conversation moved
+from another machine kept the claude.ai session that machine made, and a rename sent there did not
+stick. `asctl rc ID renew` (the page: New claude.ai session) turns remote control off and on again
+while claude is idle: claude.ai gets a new session, titled with claude's name, and the old link
+stops working. With `--debug`, claude shows "Debug mode enabled" at the top of its pane and "Debug"
+in its footer.
 
 A restart (`asctl restart`, `rename --restart`) goes ahead only when the
 claude is idle and runs nothing: no command (each runs as a child bash that sources claude's

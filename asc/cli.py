@@ -39,9 +39,10 @@
                                    follows the mode the conversation last ran in, whichever it
                                    is (shift+tab carries over)
   asctl rc ID on|off [--title T] [--next-start]
-                                   remote control (and its title); a running claude also
-                                   now, when idle (asc/rclive.py), unless --next-start
-  asctl rc ID renew                a new claude.ai session for its running claude, with its title:
+                                   remote control (and its title, set at a start); a running
+                                   claude also now, when idle (asc/rclive.py), unless
+                                   --next-start: claude.ai then takes claude's own name
+  asctl rc ID renew                a new claude.ai session for its running claude, with its name:
                                    rc off, then on, when idle (the old claude.ai link ends; a
                                    title a moved conversation's claude.ai session kept is replaced)
   asctl resurrect ID on|off        bring it back after a reboot; on turns rc on too, and a
@@ -1935,16 +1936,29 @@ def cmd_rc(args):
         elif s["rc"] == on:
             say("rc", e, head + (" (live already)" if on else " (not live already)"))
         else:
-            why = rclive.switch(s, on, e.get("rc_title") or e["tmux"])
-            say("rc", e, head + (f" from its next start; not changed now: {why}" if why else (", live now" if on else ", off now")))
+            why = rclive.switch(s, on)
+            say("rc", e, head + (f" from its next start; not changed now: {why}" if why else
+                                 (", live now" + live_title(e, s) if on else ", off now")))
     return 0
+
+
+def live_title(e, s):
+    """After rc on now: "" when claude.ai's title is the entry's rc title, else what it is. claude.ai
+    takes claude's own name as its title (rclive), and only a start sets another one
+    (--remote-control TITLE): /rename would rename claude itself."""
+    title = e.get("rc_title") or e["tmux"]
+    if s["name"] == title:
+        return ""
+    now = f"its claude's own name {s['name']!r}" if s["name"] else "a name claude.ai makes up (its claude has none)"
+    return f"; claude.ai's title is {now} until its next start, which sets {title!r} (asctl restart {e['id4']})"
 
 
 def _rc_renew(id4):
     """A new claude.ai session for the entry's running claude, with its title: rc off, then on
     (each as asctl rc does it now: typed only when claude is idle, checked). The claude.ai session
     a conversation keeps across restarts and moves keeps its title, and a rename sent to one
-    another machine made did not stick; a new one starts with the title. Its old link ends."""
+    another machine made did not stick; a new one takes claude's own name as its title (live_title).
+    Its old link ends."""
     with registry.entry_lock(id4, wait=True):
         e = registry.find(registry.load(), id4)
         title = e.get("rc_title") or e["tmux"]
@@ -1954,10 +1968,10 @@ def _rc_renew(id4):
         was = (rclive.session(s["pid"]) or {}).get("bridge")
         if not s["rc"] or not was:
             raise RegistryError(f"{e['tmux']}: its remote control is not live; nothing was done (asctl rc {id4} on)")
-        why = rclive.switch(s, False, title)
+        why = rclive.switch(s, False)
         if why:
             raise RegistryError(f"{e['tmux']}: rc renew: {why}; nothing was changed")
-        why = rclive.switch(s, True, title)
+        why = rclive.switch(s, True)
         if why:
             raise ActionFailed(f"{e['tmux']}: rc renew: its remote control is off now, and turning it on again "
                                f"failed: {why} (asctl rc {id4} on)")
@@ -1965,7 +1979,9 @@ def _rc_renew(id4):
         if not now or now == was:
             raise ActionFailed(f"{e['tmux']}: rc renew: its remote control is on again, but on the same "
                                f"claude.ai session; check claude.ai")
-    say("rc", e, f"{e['tmux']}: rc renewed: a new claude.ai session, title {title!r} (the old one ended)")
+    note = live_title(e, s)
+    say("rc", e, f"{e['tmux']}: rc renewed: a new claude.ai session" + ("" if note else f", title {title!r}")
+        + " (the old one ended)" + note)
     return 0
 
 
