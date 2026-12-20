@@ -325,10 +325,14 @@ mkdir -p "$T/oldpy"
 printf '#!/bin/bash\ncase $* in *version_info*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v python3)" > "$T/oldpy/python3"; chmod 755 "$T/oldpy/python3"
 out=$(PATH="$T/oldpy:$PATH" "$T/src/a/install.sh" 2>&1); rc=$?
 [ "$rc" = 1 ] && has "python3 is older than 3.9" && empty && ok "python3 older than 3.9: refused" || bad "python3 older than 3.9: refused" "exit $rc: $out"
-mkdir "$P"
+mkdir -m 755 "$P"  # root's, writable by no one else: refused for its marker alone
 inst a
 [ "$rc" = 1 ] && has "is there but not this installer's" && [ -z "$(find "$P" -mindepth 1)" ] && [ -z "$(find "$UD" "${BIN%/*}" -mindepth 1)" ] \
 	&& ok "its folder there without the marker: refused" || bad "its folder there without the marker: refused" "exit $rc: $out"
+printf 'agent-session-control install 10\nrelease 0123456789ab\n' > "$P/.asctl-install"
+inst a
+[ "$rc" = 1 ] && has "is there but not this installer's" && [ "$(find "$P" -mindepth 1)" = "$P/.asctl-install" ] && [ -z "$(find "$UD" "${BIN%/*}" -mindepth 1)" ] \
+	&& ok "its folder there with a marker not its own (another first line): refused" || bad "its folder there with a marker not its own (another first line): refused" "exit $rc: $out"
 fresh; mkdir "$T/elsewhere"; ln -s "$T/elsewhere" "$P"
 inst a
 [ "$rc" = 1 ] && has "is there but not this installer's" && [ -z "$(find "$T/elsewhere" -mindepth 1)" ] && ok "its folder a link: refused" || bad "its folder a link: refused" "exit $rc: $out"

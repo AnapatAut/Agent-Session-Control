@@ -53,3 +53,5 @@ install.sh %%% 	for l in "$UD"/*.wants/asctl-*; do %%% 	for l in "$UD"/none/asct
 install.sh %%% [ ${#unread[@]} = 0 ] || [ "$force" = 1 ] || die %%% true || die %%% a home it cannot read: refused %%% uninstall
 install.sh %%% 	pids=$(users_of "$P/releases/[0-9a-f]{12}") %%% 	pids= %%% a process runs its code: refused %%% uninstall
 install.sh %%% 		if own_unit "$path"; then rm -f "$path"; echo "removed $path" %%% 		if true; then rm -f "$path"; echo "removed $path" %%% --force: removed, but a unit changed since is kept %%% uninstall
+install.sh %%% && [ "$(head -1 "$MARK")" = 'agent-session-control install 1' ]; } %%% && [ -s "$MARK" ]; } %%% its folder there with a marker not its own (another first line): refused %%% refuse
+install.sh %%% & 022 )) = 0 ] && marked %%% & 022 )) = 0 ] %%% its folder there without the marker: refused %%% refuse

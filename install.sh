@@ -52,7 +52,7 @@ flock -n 9 || die "another install.sh is running"
 # The marker: "release <id>" (the last install that ran to its end) and a "unit <path> <sha256>"
 # line per unit file written; while a run writes the units, two for a unit it changes (as it was
 # and as it will be).
-marked() { [ -f "$MARK" ] && ! [ -L "$MARK" ] && head -1 "$MARK" | grep -qx 'agent-session-control install 1'; }
+marked() { [ -f "$MARK" ] && ! [ -L "$MARK" ] && [ "$(head -1 "$MARK")" = 'agent-session-control install 1' ]; }
 sha() { sha256sum < "$1" | cut -d' ' -f1; }
 # The version in a release folder: its asc/VERSION when N.N.N, else unknown (none before 1.1.0).
 ver_of() { local v; v=$(head -c 64 "$1/asc/VERSION" 2>/dev/null | tr -d '\n'); [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && echo "$v" || echo unknown; }

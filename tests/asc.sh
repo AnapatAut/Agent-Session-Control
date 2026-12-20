@@ -162,7 +162,7 @@ V=$(cat "$REPO/asc/VERSION")
 [ "$(asctl --version 2>&1)" = "asctl $V (checkout)" ] && ok "--version from a checkout: the version, (checkout)" || bad "--version from a checkout: the version, (checkout)" "$(asctl --version 2>&1)"
 # As a machine install has it: releases/<12 hex>/, reached through a link (bin/asctl follows it).
 mkdir -p "$T/opt/releases/0123456789ab" "$T/other/0123456789ab"
-cp -r "$REPO/asc" "$REPO/bin" "$T/opt/releases/0123456789ab/"; cp -r "$REPO/asc" "$REPO/bin" "$T/other/0123456789ab/"
+cp -R "$REPO/asc" "$REPO/bin" "$T/opt/releases/0123456789ab/"; cp -R "$REPO/asc" "$REPO/bin" "$T/other/0123456789ab/"
 ln -s releases/0123456789ab "$T/opt/current"
 [ "$("$T/opt/current/bin/asctl" --version 2>&1)" = "asctl $V (release 0123456789ab)" ] && ok "--version from a release folder: the version and its release" || bad "--version from a release folder: the version and its release" "$("$T/opt/current/bin/asctl" --version 2>&1)"
 [ "$("$T/other/0123456789ab/bin/asctl" --version 2>&1)" = "asctl $V (checkout)" ] && ok "--version: a folder named like a release outside releases/ is a checkout" || bad "--version: a folder named like a release outside releases/ is a checkout" "$("$T/other/0123456789ab/bin/asctl" --version 2>&1)"
@@ -211,7 +211,7 @@ if [ "$(cg "$wp")" = "$(cg "$sp")" ]; then skip "claude is in its pane's scope, 
 else [ "$(cg "$pid")" = "$(cg "$wp")" ] && ok "claude is in its pane's scope, not the server's cgroup" || bad "claude is in its pane's scope, not the server's cgroup" "claude in $(cg "$pid"), its pane in $(cg "$wp")"; fi
 # dev's claude had no message yet, so no transcript: started as new on its session id (--resume
 # would find nothing, and claude would exit at once)
-lastargs | grep -q -- "--session-id $SID --name das-$id --permission-mode auto" && ok "no transcript yet: started with --session-id, --name and the mode" || bad "no transcript yet: started with --session-id, --name and the mode" "wrong args: $(lastargs)"
+lastargs | seen -- "--session-id $SID --name das-$id --permission-mode auto" && ok "no transcript yet: started with --session-id, --name and the mode" || bad "no transcript yet: started with --session-id, --name and the mode" "wrong args: $(lastargs)"
 [ "$(jqe ".entries[\"$id\"].want_on")" = true ] && ok "want_on true after on" || bad "want_on true after on" "want_on not true after on"
 asctl on "$id" >/dev/null 2>&1 && bad "a second on refused (session exists)" "a second on accepted" || ok "a second on refused (session exists)"
 tm rename-session -t "=das-$id" moved
@@ -220,11 +220,11 @@ tm rename-session -t "=moved" "das-$id"
 
 echo "== busy"
 touch "$HOME/fake-busy"; flagged
-errof off "$id" | grep -q 'busy: claude is working' && ok "off refused: claude busy" || bad "off refused: claude busy" "off not refused while busy"
+errof off "$id" | seen 'busy: claude is working' && ok "off refused: claude busy" || bad "off refused: claude busy" "off not refused while busy"
 rm -f "$HOME/fake-busy"; flagged
 tm new-window -t "=das-$id:" -- sleep 300
 sleep 0.5
-errof off "$id" | grep -q 'runs sleep' && ok "off refused: another pane runs sleep" || bad "off refused: another pane runs sleep" "off not refused for a running pane"
+errof off "$id" | seen 'runs sleep' && ok "off refused: another pane runs sleep" || bad "off refused: another pane runs sleep" "off not refused for a running pane"
 asctl off "$id" --force >/dev/null && ok "off --force" || bad "off --force" "off --force failed"
 tm has-session -t "=das-$id" 2>/dev/null && bad "--force closed it all" "tmux session still there after --force" || ok "--force closed it all"
 ex=$(cut -d' ' -f1 "$HOME/.local/state/agent-session-control/exit/$id" 2>/dev/null)
@@ -254,7 +254,7 @@ asctl off "$id2" >/dev/null
 asctl rename "$id2" chat >/dev/null && [ "$(jqe ".entries[\"$id2\"].tmux")" = "chat-$id2" ] && ok "rename" || bad "rename" "rename failed"
 asctl rename "$id2" 'Bad Name' >/dev/null 2>&1 && bad "a bad name refused" "a bad name accepted" || ok "a bad name refused"
 asctl mode "$id2" skip >/dev/null && asctl on "$id2" >/dev/null
-lastargs | grep -q -- '--permission-mode bypassPermissions' && ok "mode skip starts with bypassPermissions" || bad "mode skip starts with bypassPermissions" "mode skip not passed"
+lastargs | seen -- '--permission-mode bypassPermissions' && ok "mode skip starts with bypassPermissions" || bad "mode skip starts with bypassPermissions" "mode skip not passed"
 asctl off "$id2" >/dev/null
 asctl mode "$id2" sudo >/dev/null 2>&1 && bad "an unknown mode refused" "an unknown mode accepted" || ok "an unknown mode refused"
 # A start follows the mode the conversation last ran in (its transcript's last permissionMode).
@@ -306,10 +306,10 @@ asctl live | seen 'unknown format' && ok "live reports a session file in an unkn
 rm -f "$HOME/.claude/sessions/$$.json"
 (flock 9; sleep 3) 9>"$HOME/.local/state/agent-session-control/locks/$id" &
 sleep 0.3
-errof on "$id" | grep -q 'being started or stopped' && ok "on refused while another asctl holds the entry" || bad "on refused while another asctl holds the entry" "entry lock not honoured"
+errof on "$id" | seen 'being started or stopped' && ok "on refused while another asctl holds the entry" || bad "on refused while another asctl holds the entry" "entry lock not honoured"
 wait
 cp "$REG" "$T/reg.bak"; printf '{"entries": [' > "$REG"
-errof list | grep -q 'is not valid JSON' && ok "a broken registry refused, with a clear message" || bad "a broken registry refused, with a clear message" "a broken registry not refused cleanly"
+errof list | seen 'is not valid JSON' && ok "a broken registry refused, with a clear message" || bad "a broken registry refused, with a clear message" "a broken registry not refused cleanly"
 asctl forget "$id" >/dev/null 2>&1; [ "$(cat "$REG")" = '{"entries": [' ] && ok "a broken registry left unchanged" || bad "a broken registry left unchanged" "a broken registry was overwritten"
 cp "$T/reg.bak" "$REG"
 asctl forget "$id" >/dev/null && ! jq -e ".entries[\"$id\"]" "$REG" >/dev/null && ok "forget" || bad "forget" "forget failed"
@@ -327,11 +327,11 @@ echo "== off never reaches outside its own tmux session"
 asctl on "$id4" >/dev/null 2>&1 || true
 p5=$(claude_in "solo-$id4") && ok "on: claude up in solo-<id>" || bad "on: claude up in solo-<id>" "no claude in solo-$id4"
 tm rename-session -t "=solo-$id4" userwork; tm new-window -t "=userwork:" -- sleep 300
-errof off "$id4" | grep -q 'runs outside its tmux session' && ok "off refused: its claude now runs in another session" || bad "off refused: its claude now runs in another session" "off acted outside its tmux session"
+errof off "$id4" | seen 'runs outside its tmux session' && ok "off refused: its claude now runs in another session" || bad "off refused: its claude now runs in another session" "off acted outside its tmux session"
 kill -0 "$p5" 2>/dev/null && ok "that claude still runs" || bad "that claude still runs" "that claude was killed"
-errof off "$id4" --force | grep -q 'runs outside' && ok "--force does not reach outside either" || bad "--force does not reach outside either" "--force reached outside"
+errof off "$id4" --force | seen 'runs outside' && ok "--force does not reach outside either" || bad "--force does not reach outside either" "--force reached outside"
 cp "$HOME/.claude/sessions/$p5.json" "$HOME/.claude/sessions/1.json"
-asctl live | grep -c "^ *$p5 " | grep -qx 1 && ok "a copied session file (wrong file name) is not a second live claude" || bad "a copied session file (wrong file name) is not a second live claude" "a copied session file counted"
+[ "$(asctl live | grep -c "^ *$p5 ")" = 1 ] && ok "a copied session file (wrong file name) is not a second live claude" || bad "a copied session file (wrong file name) is not a second live claude" "a copied session file counted"
 rm -f "$HOME/.claude/sessions/1.json"
 tm kill-session -t =userwork
 }
@@ -356,16 +356,16 @@ p6=$(claude_in duo) || stop "a claude in duo"
 tm new-window -t "=duo:" -c "$W" -- "$ASC_CLAUDE" --session-id 88888888-9999-4aaa-8bbb-cccccccccccc
 sleep 1; asctl fav "$p6" --name duo --whole-session >/dev/null; id6=$(jq -r '.entries[] | select(.name == "duo") | .id4' "$REG")
 touch "$HOME/fake-busy"; flagged
-errof off "$id6" | grep -q 'is working' && ok "off refused: a second claude in the session is working" || bad "off refused: a second claude in the session is working" "off ignored a busy second claude"
+errof off "$id6" | seen 'is working' && ok "off refused: a second claude in the session is working" || bad "off refused: a second claude in the session is working" "off ignored a busy second claude"
 rm -f "$HOME/fake-busy"; asctl off "$id6" --force >/dev/null
 echo "== a session file asctl cannot read"
 "$FAKE_BASH" -c 'sleep 300; true' >/dev/null 2>&1 & sp=$!
 sleep 0.3; printf '{"pid": %s, "sessionId": "%s"' "$sp" "$SID" > "$HOME/.claude/sessions/$sp.json"
-errof on "$id2" | grep -q 'cannot read' && ok "on refused: an unreadable session file of a running claude" || bad "on refused: an unreadable session file of a running claude" "on ignored an unreadable session file"
+errof on "$id2" | seen 'cannot read' && ok "on refused: an unreadable session file of a running claude" || bad "on refused: an unreadable session file of a running claude" "on ignored an unreadable session file"
 kill $(pgrep -P "$sp") "$sp"; wait "$sp" 2>/dev/null; rm -f "$HOME/.claude/sessions/$sp.json"
 sleep 300 >/dev/null 2>&1 & np=$!
 printf '{"pid": %s, "sessionId": "%s"' "$np" "$SID2" > "$HOME/.claude/sessions/$np.json"
-errof on "$id2" | grep -q 'cannot read' && ok "on refused: an unreadable session file names its session id" || bad "on refused: an unreadable session file names its session id" "on ignored an unreadable file naming its session id"
+errof on "$id2" | seen 'cannot read' && ok "on refused: an unreadable session file names its session id" || bad "on refused: an unreadable session file names its session id" "on ignored an unreadable file naming its session id"
 kill "$np"; wait "$np" 2>/dev/null; rm -f "$HOME/.claude/sessions/$np.json"
 echo "== PID checks: start time, name, machine"
 "$FAKE_BASH" -c 'sleep 300; true' >/dev/null 2>&1 & sp=$!
@@ -380,7 +380,7 @@ asctl live | seen aaaaaaaa && bad "a file from another machine (right PID and st
 sfile "$np" aaaaaaaa-0000-4000-8000-000000000004 "$(start_of "$np")"
 asctl live | seen aaaaaaaa && bad "a process not named claude is not live" "a process not named claude counted" || ok "a process not named claude is not live"
 sfile "$sp" "$SID2" 1
-errof on "$id2" | grep -q 'cannot read or check' && ok "on refused: a well-formed file of a running claude does not check out" || bad "on refused: a well-formed file of a running claude does not check out" "on ignored a file of a running claude that does not check out"
+errof on "$id2" | seen 'cannot read or check' && ok "on refused: a well-formed file of a running claude does not check out" || bad "on refused: a well-formed file of a running claude does not check out" "on ignored a file of a running claude that does not check out"
 kill $(pgrep -P "$sp") "$sp" "$np"; wait "$sp" "$np" 2>/dev/null; rm -f "$HOME/.claude/sessions/$sp.json" "$HOME/.claude/sessions/$np.json"
 echo "== a background job: Claude Code's version binary, shown in a favorite's pane"
 mkdir -p "$T/versions"; cp "$(command -v bash)" "$T/versions/2.1.316"
@@ -420,10 +420,10 @@ echo "== busy: a claude asctl cannot read; trust text in a transcript"
 asctl on "$id6" >/dev/null && claude_in "duo-$id6" >/dev/null && ok "on: claude up in duo-<id>" || bad "on: claude up in duo-<id>" "no claude in duo-$id6"
 tm new-window -t "=duo-$id6:" -- "$FAKE_BASH" -c 'sleep 300; true'
 sleep 0.5
-errof off "$id6" | grep -q 'runs a claude asctl cannot read' && ok "off refused: a pane runs a claude with no session file" || bad "off refused: a pane runs a claude with no session file" "off ignored a claude with no session file"
+errof off "$id6" | seen 'runs a claude asctl cannot read' && ok "off refused: a pane runs a claude with no session file" || bad "off refused: a pane runs a claude with no session file" "off ignored a claude with no session file"
 tm new-window -t "=duo-$id6:" -c "$W" -- "$ASC_CLAUDE" --session-id 99999999-aaaa-4bbb-8ccc-dddddddddddd
 poll 5 live_has 99999999 && ok "live: a claude in another window of a favorite's session" || bad "live: a claude in another window of a favorite's session" "not listed: $(asctl live)"
-errof fav 99999999-aaaa-4bbb-8ccc-dddddddddddd --whole-session | grep -q "tmux session of favorite $id6" && ok "fav refused: the claude runs in another favorite's tmux session" || bad "fav refused: the claude runs in another favorite's tmux session" "fav took over another favorite's tmux session"
+errof fav 99999999-aaaa-4bbb-8ccc-dddddddddddd --whole-session | seen "tmux session of favorite $id6" && ok "fav refused: the claude runs in another favorite's tmux session" || bad "fav refused: the claude runs in another favorite's tmux session" "fav took over another favorite's tmux session"
 asctl off "$id6" --force >/dev/null
 touch "$HOME/fake-quote"
 out=$(asctl on "$id6") && seen "^on: duo-$id6 " <<<"$out" && [ "$(jqe ".entries[\"$id6\"].awaiting_trust")" = null ] \
@@ -1715,7 +1715,7 @@ out=$(asctl rename "$id2" chat --restart 2>&1)
 c3=$(claude_in "chat-$id2") && [ "$c3" != "$c2" ] && lastargs | seen -- "--name chat-$id2" && ok "rename --restart of an idle claude: restarted with the new name" || bad "rename --restart of an idle claude: restarted with the new name" "rename --restart: $out"
 touch "$HOME/fake-wait"; flagged
 out=$(errof restart "$id2"); seen 'its claude is waiting' <<<"$out" && [ "$(claude_in "chat-$id2")" = "$c3" ] && ok "restart: not while claude waits (a question or dialog would be lost)" || bad "restart: not while claude waits (a question or dialog would be lost)" "restart while waiting: $out"
-rm -f "$HOME/fake-wait" "$AG"/*
+rm -f "$HOME/fake-wait" "${AG:?}"/*
 asctl rc "$id2" off --next-start >/dev/null; asctl off "$id2" --force >/dev/null
 asctl restart "$id2" >/dev/null 2>&1 && bad "restart: refused when it is off" "restart of an off favorite went ahead" || ok "restart: refused when it is off"
 [ "$(grep 'line: ' "$HOME/claude-args.log" | grep -vc 'line: /rename ')" = 0 ] && ok "new names: nothing but /rename ever reached a prompt" || bad "new names: nothing but /rename ever reached a prompt" "lines entered: $(grep 'line: ' "$HOME/claude-args.log")"
@@ -2869,7 +2869,7 @@ export ASC_RC_SEEN=yes PATH="$HOME/rcbin:$PATH"
 cd /
 alias cd='echo no'; cd() { echo no; }; exec() { echo no; }; shift() { echo no; }
 RC
-envof() { tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | grep -qx -- "$2"; }
+envof() { tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | seen -x -- "$2"; }
 asctl new "$HOME/rcw" --name rcw >/dev/null; idr=$(jq -r --arg c "$HOME/rcw" '[.entries[] | select(.cwd == $c) | .id4] | last // empty' "$REG")
 pr=$(claude_now "rcw-$idr")
 [ -n "$pr" ] && envof "$pr" ASC_RC_SEEN=yes && envof "$pr" "PATH=$HOME/rcbin:$PATH" && [ "$(readlink "/proc/$pr/cwd")" = "$HOME/rcw" ] \

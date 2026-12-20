@@ -1289,7 +1289,7 @@ fi
 release_up() {
 R="$T/opt" A=aaaaaaaaaaaa B=bbbbbbbbbbbb
 mkdir -p "$R/releases/$A" "$R/releases/$B" "$R/releases/dddddddddddd" "$R/releases/stage-x/bin" "$T/elsewhere/releases/cccccccccccc/bin"
-cp -r "$REPO/asc" "$REPO/bin" "$R/releases/$A/"; cp -r "$REPO/asc" "$REPO/bin" "$R/releases/$B/"
+cp -R "$REPO/asc" "$REPO/bin" "$R/releases/$A/"; cp -R "$REPO/asc" "$REPO/bin" "$R/releases/$B/"
 cp "$REPO/bin/asctl" "$R/releases/stage-x/bin/"; cp "$REPO/bin/asctl" "$T/elsewhere/releases/cccccccccccc/bin/"
 V=$(cat "$REPO/asc/VERSION"); echo 9.9.9 > "$R/releases/$B/asc/VERSION"
 # current switched as install.sh switches it: a new link renamed over the old one
@@ -1391,7 +1391,7 @@ stop_dash
 # A checkout on systemd's socket, in releases/checkout with a current link beside releases/ that
 # points at a whole release next to it: only a release's name is missing
 mkdir -p "$T/co/releases/checkout" "$T/co/releases/eeeeeeeeeeee/bin"
-cp -r "$REPO/asc" "$REPO/bin" "$T/co/releases/checkout/"; cp "$REPO/bin/asctl" "$T/co/releases/eeeeeeeeeeee/bin/"
+cp -R "$REPO/asc" "$REPO/bin" "$T/co/releases/checkout/"; cp "$REPO/bin/asctl" "$T/co/releases/eeeeeeeeeeee/bin/"
 ln -s releases/eeeeeeeeeeee "$T/co/current"
 SOCK="$T/sa/s.sock"; rm -f "$SOCK"
 python3 -I "$REPO/tests/dash/sockact.py" "$SOCK" "$T/sa2.log" "$T/co/releases/checkout/bin/asctl" dash --idle 0 2>"$T/sa2.err" & DPID=$!

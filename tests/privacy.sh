@@ -18,7 +18,7 @@ export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=1+t@users.noreply.github.com
 newrepo() {
 	rm -rf "$T/r"; mkdir -p "$T/r/tools" "$T/r/tests/sandbox"
 	cp "$REPO/tools/privacy-check.sh" "$REPO/tools/privacy-rules" "$REPO/tools/install-hooks.sh" "$T/r/tools/"
-	cp -r "$REPO/.githooks" "$T/r/"
+	cp -R "$REPO/.githooks" "$T/r/"
 	echo 'mkuser fresh 2001' > "$T/r/tests/a.sh"; : > "$T/r/tests/sandbox/Dockerfile"
 	git -C "$T/r" init -q -b main && git -C "$T/r" add -A && git -C "$T/r" commit -qm init
 	printf 'zorblax\n' > "$T/r/.git/privacy-local"
@@ -250,7 +250,7 @@ if [ "${PRIVACY_MUTANTS:-}" = 1 ]; then
 		had[$m]=1
 		old=${old//⏎/$'\n'}; new=${new//⏎/$'\n'}
 		d=$(mktemp -d -p "$T") || exit 2
-		cp -r "$REPO/tools" "$REPO/tests" "$REPO/.githooks" "$d/"
+		cp -R "$REPO/tools" "$REPO/tests" "$REPO/.githooks" "$d/"
 		body=$(<"$d/$f") n=0
 		[ -z "$old" ] || { left=${body//"$old"}; n=$(( (${#body} - ${#left}) / ${#old} )); }
 		[ "$n" = 1 ] || { bad "$name" "does not apply: the old text is in $f $n times, not once"; rm -rf "$d"; continue; }
