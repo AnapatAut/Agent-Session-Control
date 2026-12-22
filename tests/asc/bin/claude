@@ -90,14 +90,33 @@ fi
 [ -n "$sid" ] || sid=$(cat /proc/sys/kernel/random/uuid)
 src=""; [ -n "$name" ] || { name="${PWD##*/}-1a"; src=',"nameSource":"derived"'; }  # claude makes one up
 trusted="$HOME/fake-trusted"
+# Its prompts as Claude Code 2.1.353 and later draw them (tried on 2.1.353 and 2.1.354): the trust
+# prompt titled "Trust this folder?", its folder under it (one that wraps, here past 40
+# characters as in a narrow pane, on lines that each start with "│ "; one that fits on its own
+# line, with none), and every footer in lower case. $HOME/fake-cc
+# "351": the trust prompt as 2.1.351 and 2.1.352 draw it ("Accessing workspace:" <folder> "Quick
+# safety check: ...", a line more, footers in lower case); "340": as 2.1.340 does (footers
+# capitalised: "Enter to confirm · Esc to cancel"; one MCP server's "Esc to reject").
+cc=$(cat "$HOME/fake-cc" 2>/dev/null)
+if [ "$cc" = 340 ]; then foot="Enter to confirm · Esc to cancel"; mfoot="Enter to confirm · Esc to reject"; manyfoot="Space to select · Esc to reject all"
+else foot="enter to confirm · esc to cancel"; mfoot="enter to confirm · esc to reject"; manyfoot="space to select · esc to reject all"; fi
 if ! grep -qxF "$PWD" "$trusted" 2>/dev/null; then
 	sel=0
 	frame() {
 		[ ! -e "$HOME/fake-quote-above" ] || printf '%s\n' " > why does it show this?" " ❯ Yes, I trust this folder" " (quoted)" ""
-		printf '%s\n' " Accessing workspace:" "" " $PWD" "" " Quick safety check: Is this a project you created or one you trust?" ""
+		if [ -n "$cc" ]; then
+			printf '%s\n' " Accessing workspace:" "" " $PWD" "" " Quick safety check: Is this a project you created or one you trust?" ""
+			[ "$cc" = 340 ] || printf '%s\n' " Files here can run code and change settings without asking. Security guide" ""
+		else
+			local p=$PWD
+			printf '%s\n' " Trust this folder?" ""
+			if [ ${#p} -le 40 ]; then printf ' %s\n' "$p"
+			else while [ -n "$p" ]; do printf ' │ %s\n' "${p:0:40}"; p=${p:40}; done; fi
+			printf '%s\n' "" " Files here can run code without asking. Learn more" ""
+		fi
 		if [ $sel = 0 ]; then printf '%s\n' " ❯ No, exit" "   Yes, I trust this folder"
 		else printf '%s\n' "   No, exit" " ❯ Yes, I trust this folder"; fi
-		printf '%s\n' "" " Enter to confirm · Esc to cancel"
+		printf '%s\n' "" " $foot"
 	}
 	# Each frame drawn over the one before in one write (home, each line then erase to its end,
 	# erase below), as Claude Code redraws: never a blank screen between two frames, which a
@@ -118,7 +137,7 @@ if ! grep -qxF "$PWD" "$trusted" 2>/dev/null; then
 	clear
 fi
 # $HOME/fake-mcp, a server name: Claude Code's prompt for one new MCP server of the project, as
-# 2.1.319 draws it ("Continue without" selected first; $HOME/fake-mcp-sel: 0 or 1 selected
+# 2.1.340 and later draw it ("Continue without" selected first; $HOME/fake-mcp-sel: 0 or 1 selected
 # instead); $HOME/fake-mcp-many, server names one a line: its prompt for several at once instead
 # (each ticked; more than 5: the list scrolls, 5 rows shown, the last marked ↓). Once a folder (its
 # answer kept in $HOME/fake-mcp-done). $HOME/fake-mcp-late: drawn 2 s late; $HOME/fake-mcp-stuck:
@@ -142,7 +161,7 @@ if { [ -e "$HOME/fake-mcp" ] || [ -e "$HOME/fake-mcp-many" ]; } && ! grep -qxF "
 				if [ "$i" = 0 ]; then m="❯"; elif [ "$i" = 4 ] && [ ${#many[@]} -gt 5 ]; then m="↓"; else m=" "; fi
 				echo "  $m [✔] ${many[$i]}"
 			done
-			printf '%s\n' "       Enable selected" " Space to select · Esc to reject all"
+			printf '%s\n' "       Enable selected" " $manyfoot"
 			return
 		fi
 		printf '%s\n' "  New MCP server found in this project: $(cat "$HOME/fake-mcp")" "" \
@@ -151,7 +170,7 @@ if { [ -e "$HOME/fake-mcp" ] || [ -e "$HOME/fake-mcp-many" ]; } && ! grep -qxF "
 		for i in 0 1 2; do
 			if [ "$i" = "$sel" ]; then echo "  ❯ ${opts[$i]}"; else echo "    ${opts[$i]}"; fi
 		done
-		printf '%s\n' "" "  Enter to confirm · Esc to cancel"
+		printf '%s\n' "" "  $mfoot"
 	}
 	[ -e "$HOME/fake-mcp-late" ] && sleep 2
 	draw
@@ -171,8 +190,13 @@ if { [ -e "$HOME/fake-mcp" ] || [ -e "$HOME/fake-mcp-many" ]; } && ! grep -qxF "
 	clear
 fi
 if [ -e "$HOME/fake-quote" ]; then
-	printf '%s\n' " > what does this prompt mean? $PWD" " Accessing workspace:" " Quick safety check: Is this a project you created or one you trust?" \
-		" ❯ No, exit" " ❯ Yes, I trust this folder" " Enter to confirm · Esc to cancel" "" " It asks whether to trust the folder." " >"
+	if [ -n "$cc" ]; then
+		printf '%s\n' " > what does this prompt mean? $PWD" " Accessing workspace:" " Quick safety check: Is this a project you created or one you trust?" \
+			" ❯ No, exit" " ❯ Yes, I trust this folder" " $foot" "" " It asks whether to trust the folder." " >"
+	else
+		printf '%s\n' " > what does this prompt mean?" " Trust this folder?" " │ $PWD" " Files here can run code without asking. Learn more" \
+			" ❯ No, exit" " ❯ Yes, I trust this folder" " $foot" "" " It asks whether to trust the folder." " >"
+	fi
 	read -rsn1 -t 3 k && echo "pid=$$ quote: got a key" >> "$log"
 fi
 if [ -e "$HOME/fake-slow-start" ]; then w=$(cat "$HOME/fake-slow-start"); [[ $w =~ ^[0-9]+$ ]] || w=1.5; sleep "$w"; fi

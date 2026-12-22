@@ -687,6 +687,15 @@ const ON = `[{ state: "on", status: "idle", claudes: 1, mem_kb: 1048576 }, { sta
 check("on header: the memory of the favorites listed under On only (not Off, not Needs attention)", `onUse(${ON}) === "3.4 GB"`);
 check("on header: none known, or none listed: no figure", `onUse([{ state: "on", status: "idle", claudes: 1 }]) === "" && onUse([]) === ""`);
 check("on header: the Off chip: On lists nothing, so no figure", `(() => { filter = "off"; try { return onUse(${ON}) === ""; } finally { filter = "all"; } })()`);
+// The chips and the filter count a favorite where its section lists it: one asctl is starting or
+// restarting under On, one it is turning off under Off (two starts once showed On 13 next to "On 11").
+const MARKED = `[{ state: "on", status: "idle", claudes: 1 }, { state: "off" }, { state: "tmux up, claude ended", mark: "starting" },
+  { state: "off", mark: "restarting" }, { state: "on", status: "idle", claudes: 1, mark: "stopping" }]`;
+check("chips and filter: a favorite asctl is starting or restarting is On, one it is turning off Off, as their sections list them", `(() => {
+  const F = ${MARKED}, by = (k) => { filter = k; try { return F.map(shown).join(); } finally { filter = "all"; } };
+  return JSON.stringify(counts(F)) === '{"all":5,"on":3,"off":2}' && F.map((e) => look(e).group).join() === "on,off,on,on,off"
+    && by("on") === "true,false,true,true,false" && by("off") === "false,true,false,false,true" && by("all") === "true,true,true,true,true";
+})()`);
 check("on header: the figure after the count; no note, no third part", `(() => {
   const saved = document;
   document = { createElement: (tag) => { const e = { tag, kids: [] }; e.append = (c) => e.kids.push(c); return e; } };

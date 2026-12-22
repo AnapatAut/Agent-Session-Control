@@ -1068,16 +1068,31 @@ def _drop_new(e, why):
     events.log("forget", e, f"forgot {e['id4']} {e['tmux']}: {why}")
 
 
+TRUST_NEW = "Trust this folder?"  # 2.1.353's title, then its folder, then TRUST_WHY
+TRUST_WHY = "Files here can run code"
+TRUST_BAR = "│ "  # before each line of a folder that wraps (one that fits: none)
+
+
 def _prompt_lines(screen):
-    """The folder Claude Code's trust prompt names (its lines from "Accessing workspace:" to
-    "Quick safety check:", joined: a long path wraps), and the prompt's lines from that last
-    "Quick safety check:" on, when it is among the last 12 lines on screen; else ("", None).
-    Lines stripped, the empty ones left out."""
+    """The folder Claude Code's trust prompt names, and the prompt's lines from its last title on,
+    when that is among the last 20 lines on screen; else ("", None). Two layouts: up to 2.1.352
+    the folder is the lines from "Accessing workspace:" to the title "Quick safety check: ...";
+    from 2.1.353 the title is "Trust this folder?" and the folder the lines from it to the one
+    that starts "Files here can run code" ("" without that line): one line when it fits, or each
+    line led by "│ " when it wraps (tried on 2.1.354), never a mix. A long path wraps: its lines
+    joined. Lines stripped, the empty ones left out (a space at a wrap point is lost: the folder is
+    only ever compared with the claude's own, so such a folder is not taken, never another one)."""
     lines = [l.strip() for l in screen.splitlines() if l.strip()]
-    q = next((k for k in range(len(lines) - 1, max(len(lines) - 12, 0) - 1, -1)
-              if lines[k].startswith("Quick safety check:")), None)
+    q = next((k for k in range(len(lines) - 1, max(len(lines) - 20, 0) - 1, -1)
+              if lines[k].startswith("Quick safety check:") or lines[k] == TRUST_NEW), None)
     if q is None:
         return "", None
+    if lines[q] == TRUST_NEW:
+        w = next((k for k in range(q + 1, len(lines)) if lines[k].startswith(TRUST_WHY)), None)
+        f = lines[q + 1:w] if w is not None else []
+        if f and all(l.startswith(TRUST_BAR) for l in f):
+            return "".join(l[len(TRUST_BAR):] for l in f), lines[q:]
+        return (f[0] if len(f) == 1 else ""), lines[q:]
     a = next((k for k in range(q - 1, -1, -1) if lines[k] == "Accessing workspace:"), None)
     return ("" if a is None else "".join(lines[a + 1:q])), lines[q:]
 
@@ -1085,21 +1100,29 @@ def _prompt_lines(screen):
 def trust_prompt(screen, cwd):
     """True only for Claude Code's own trust prompt for this folder: its fixed lines, in
     order, as the last lines on screen (a transcript that quotes them does not count), naming
-    exactly this folder."""
+    exactly this folder. Its footer in either case: "enter to confirm" since 2.1.351."""
     folder, rest = _prompt_lines(screen)
     if rest is None:
         return False
     return (any(l.endswith("No, exit") for l in rest) and any(l.endswith("Yes, I trust this folder") for l in rest)
-            and rest[-1].startswith("Enter to confirm") and folder == cwd)
+            and rest[-1].lower().startswith("enter to confirm") and folder == cwd)
+
+
+def _footer(line):
+    """Whether a line is a dialog's footer: hints split by "·", one of them "Enter to confirm ..."
+    or one that says what Esc does, as "Space to select · Esc to reject all"; in lower case since
+    2.1.351, so read in either case. A spinner's "esc to interrupt" (as in "(3s · esc to
+    interrupt)") is no dialog's."""
+    return any(h.startswith(("enter to confirm", "esc to ")) and not h.startswith("esc to interrupt")
+               for h in (p.strip().lower() for p in line.split("·")))
 
 
 def _dialog(screen):
     """The lines of the dialog Claude Code shows as the last lines on screen (its footer the last
-    line: "Enter to confirm ...", or one that says what Esc does, as "Space to select · Esc to reject
-    all"), from the line after the last rule above it, within the last 20 lines; else None. Lines
-    stripped, the empty ones left out."""
+    line, as "Space to select · Esc to reject all": _footer), from the line after the last rule
+    above it, within the last 20 lines; else None. Lines stripped, the empty ones left out."""
     lines = [l.strip() for l in screen.splitlines() if l.strip()][-20:]
-    if not lines or not any(f in lines[-1] for f in ("Enter to confirm", "Esc to ")):
+    if not lines or not _footer(lines[-1]):
         return None
     r = next((k for k in range(len(lines) - 1, -1, -1) if set(lines[k]) == {"─"}), -1)
     return lines[r + 1:] if len(lines) - r > 2 else None  # a title and the footer at least
@@ -1118,12 +1141,14 @@ MCP_MAX = 1 << 20
 MCP_TITLE = "New MCP server found in this project: "
 MCP_CHOICES = ("Use this MCP server", "Use this and all future MCP servers in this project",
                "Continue without using this MCP server")
-MCP_FOOT = "Enter to confirm · Esc to cancel"
+# Its footer: "cancel" as 2.1.319 drew it, "reject" by 2.1.340, in lower case since 2.1.351 (compared
+# in lower case).
+MCP_FOOTS = ("enter to confirm · esc to cancel", "enter to confirm · esc to reject")
 # and for several (Esc: "reject all", whatever is ticked; Enter would take the ticked ones, all at first)
 MCP_MANY = re.compile(r"([0-9]{1,4}) new MCP servers found in this project")
 MCP_MANY_LINES = ("Select any you wish to enable.", "Enable selected")
 MCP_ROW = re.compile(r"(?:❯ )?\[[✔ ]\] (.+)")
-MCP_MANY_FOOT = "Space to select · Esc to reject all"
+MCP_MANY_FOOT = "space to select · esc to reject all"
 
 
 def mcp_servers(cwd):
@@ -1152,13 +1177,13 @@ def mcp_prompt(screen, cwd):
         return None
     if d[0].startswith(MCP_TITLE):
         names = [d[0][len(MCP_TITLE):]]
-        if not {l.lstrip("❯").strip() for l in d} >= set(MCP_CHOICES) or d[-1] != MCP_FOOT:
+        if not {l.lstrip("❯").strip() for l in d} >= set(MCP_CHOICES) or d[-1].lower() not in MCP_FOOTS:
             return None
     else:
         m = MCP_MANY.fullmatch(d[0])
         names = [r.group(1) for r in map(MCP_ROW.fullmatch, d) if r]
         if (not m or int(m.group(1)) != len(names) or len(set(names)) != len(names)
-                or not set(MCP_MANY_LINES) <= set(d) or d[-1] != MCP_MANY_FOOT):
+                or not set(MCP_MANY_LINES) <= set(d) or d[-1].lower() != MCP_MANY_FOOT):
             return None
     return tuple(names) if set(names) <= mcp_servers(cwd) else None
 

@@ -2830,6 +2830,64 @@ rm -f "$HOME/fake-mcp" "$HOME/fake-mcp-done"
 for x in "$idb" "$idc"; do asctl off "$x" --force >/dev/null; asctl forget "$x" >/dev/null; done
 }
 
+# Claude Code's trust prompt and dialog footers as each version draws them. The fake draws
+# 2.1.353's by default (the cases before); here screens read by the matchers alone, then starts
+# on the fake drawing 2.1.351's and 2.1.340's ($HOME/fake-cc).
+case_trust_layouts() {
+server_up
+mcp_helpers
+echo "== the trust prompt as 2.1.353 draws it, read line by line; 2.1.351's and 2.1.340's at a start"
+tp() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from asc import cli
+s = sys.stdin.read(); print(cli.trust_prompt(s, sys.argv[2]), cli.yes_selected(s), "|", cli.prompt_title(s))' "$REPO" "$1"; }
+F=/srv/a-rather-long-folder-name/that-wraps/in-a-narrow-pane
+new353() {  # $1: "yes" for Yes selected; $2: the folder's lines (default: $F on two │ lines); $3: a line under the footer
+	local fl=${2:-}; [ -n "$fl" ] || fl=" │ ${F:0:30}"$'\n'" │ ${F:30}"
+	printf '%s\n' "────────" " Trust this folder?" "" "$fl" "" " Files here can run code without asking. Learn more" ""
+	if [ "$1" = yes ]; then printf '%s\n' "   No, exit" " ❯ Yes, I trust this folder"; else printf '%s\n' " ❯ No, exit" "   Yes, I trust this folder"; fi
+	printf '%s\n' "" " enter to confirm · esc to cancel" ${3:+"$3"}; }
+t="Trust this folder?"
+[ "$(new353 no | tp "$F")" = "True False | $t" ] && [ "$(new353 yes | tp "$F")" = "True True | $t" ] \
+	&& [ "$(new353 no | tp "${F:0:30}")" = "False False | $t" ] && [ "$(new353 no " $F" | tp "$F")" = "True False | $t" ] \
+	&& [ "$(new353 no | grep -v 'Files here' | tp "$F")" = "False False | $t" ] \
+	&& [ "$(new353 no " │ ${F:0:30}"$'\n'" ${F:30}" | tp "$F")" = "False False | $t" ] \
+	&& [ "$(new353 no " ${F:0:30}"$'\n'" ${F:30}" | tp "$F")" = "False False | $t" ] \
+	&& [ "$(new353 no " ${F:0:30}"$'\n'" ${F:30}" | tp "${F:0:30}")" = "False False | $t" ] \
+	&& [ "$(new353 no "" " > quoted, with more under it" | tp "$F")" = "False False | " ] \
+	&& [ "$(new353 no | sed 's/enter to confirm/Enter to confirm/' | tp "$F")" = "True False | $t" ] \
+	&& ok "trust_prompt, 2.1.353's: its folder the lines under the title (│ lines joined, or one that fits; two plain lines none); only as the last lines; either case" || bad "trust_prompt, 2.1.353's: its folder the lines under the title (│ lines joined, or one that fits; two plain lines none); only as the last lines; either case" "$(new353 no | tp "$F") / $(new353 yes | tp "$F") / $(new353 no " $F" | tp "$F") / $(new353 no | grep -v 'Files here' | tp "$F") / $(new353 no " │ ${F:0:30}"$'\n'" ${F:30}" | tp "$F") / $(new353 no " ${F:0:30}"$'\n'" ${F:30}" | tp "$F") / $(new353 no " ${F:0:30}"$'\n'" ${F:30}" | tp "${F:0:30}") / $(new353 no "" " > quoted, with more under it" | tp "$F")"
+dlg() { printf '%s\n' "────────" " Pick one" " ❯ a" " $1" | tp "$F"; }
+[ "$(printf '%s\n' "────────" " > a question" "" "✻ Thinking… (esc to interrupt)" | tp "$F")" = "False False | " ] \
+	&& [ "$(dlg "↑/↓ to move · Esc to go back")" = "False False | Pick one" ] && [ "$(dlg "enter to confirm")" = "False False | Pick one" ] \
+	&& [ "$(dlg "Press Enter to continue · Esc to cancel (2 of 3)")" = "False False | Pick one" ] && [ "$(dlg "✻ Thinking… (3s · esc to interrupt)")" = "False False | " ] \
+	&& [ "$(dlg "✶ Cooking… · esc to interrupt")" = "False False | " ] && [ "$(dlg "↑/↓ to move · ctrl+esc to quit")" = "False False | " ] \
+	&& ok "a dialog's footer: a hint of its own (Enter to confirm, Esc to ...), not a spinner's esc to interrupt" || bad "a dialog's footer: a hint of its own (Enter to confirm, Esc to ...), not a spinner's esc to interrupt" "$(dlg "↑/↓ to move · Esc to go back") / $(dlg "enter to confirm") / $(dlg "Press Enter to continue · Esc to cancel (2 of 3)") / $(dlg "✻ Thinking… (3s · esc to interrupt)") / $(dlg "✶ Cooking… · esc to interrupt") / $(dlg "↑/↓ to move · ctrl+esc to quit")"
+old351() {  # $1: lines of the explanation (a narrow pane wraps it onto more)
+	printf '%s\n' "────────" " Accessing workspace:" " $F" " Quick safety check: Is this a project you created or one you trust?"
+	for _ in $(seq 1 "$1"); do echo " (Like your own code, a well-known open source project, or work from your team.)"; done
+	printf '%s\n' " Files here can run code and change settings without asking. Security guide" " ❯ No, exit" "   Yes, I trust this folder" " enter to confirm · esc to cancel"; }
+[ "$(old351 2 | tp "$F")" = "True False | Accessing workspace:" ] && [ "$(old351 15 | tp "$F" | cut -d'|' -f1)" = "True False " ] \
+	&& [ "$(old351 16 | tp "$F" | cut -d'|' -f1)" = "False False " ] \
+	&& ok "trust_prompt, 2.1.351's: its footer in lower case; its title up to 20 lines from the bottom (a narrow pane), not further" || bad "trust_prompt, 2.1.351's: its footer in lower case; its title up to 20 lines from the bottom (a narrow pane), not further" "$(old351 2 | tp "$F") / $(old351 15 | tp "$F") / $(old351 16 | tp "$F")"
+oldstart() {  # $1: the Claude Code the fake draws as: new on a folder not trusted waits, trust brings its claude up
+	echo "$1" > "$HOME/fake-cc"; mkdir -p "$HOME/old$1"
+	out=$(asctl new "$HOME/old$1" --name "old$1"); id=$(mid "$HOME/old$1")
+	asctl list | seen -E "^$id  old$1-$id +waiting for trust " && asctl trust "$id" >/dev/null && claude_now "old$1-$id" >/dev/null \
+		&& seen -xF "$HOME/old$1" "$HOME/fake-trusted"; }
+oldstart 351 && ok "new on a folder not trusted, the prompt as 351 draws it: waiting for trust, then trust: its claude up" || bad "new on a folder not trusted, the prompt as 351 draws it: waiting for trust, then trust: its claude up" "$out / $(asctl list)"
+gone
+oldstart 340 && ok "new on a folder not trusted, the prompt as 340 draws it: waiting for trust, then trust: its claude up" || bad "new on a folder not trusted, the prompt as 340 draws it: waiting for trust, then trust: its claude up" "$out / $(asctl list)"
+gone
+echo supa > "$HOME/fake-mcp"; mcpdir mcp340 supa; fresh mcp340
+escd mcp340 "MCP server supa of $HOME/mcp340/.mcp.json: not used (Esc" \
+	&& ok "new: the MCP prompt as 2.1.340 draws it (Esc to reject, capitalised): Esc, its claude up" || bad "new: the MCP prompt as 2.1.340 draws it (Esc to reject, capitalised): Esc, its claude up" "$out / $(last mcp)"
+gone
+printf '%s\n' supa beta > "$HOME/fake-mcp-many"; mcpdir mcp340m supa beta; fresh mcp340m; rm -f "$HOME/fake-mcp-many"
+escd mcp340m "MCP servers supa, beta of $HOME/mcp340m/.mcp.json: none used (Esc" \
+	&& ok "new: the prompt for several MCP servers as 2.1.340 draws it (capitalised): Esc, its claude up" || bad "new: the prompt for several MCP servers as 2.1.340 draws it (capitalised): Esc, its claude up" "$out / $(last mcp)"
+gone
+rm -f "$HOME/fake-cc" "$HOME/fake-mcp" "$HOME/fake-mcp-done"
+}
+
 case_off_survivor() {
 server_up
 echo "== off of a claude that SIGTERM does not end"
@@ -3348,7 +3406,7 @@ rm -f "$HOME/fake-title-silent"
 asctl off "$im" --force >/dev/null; asctl forget "$im" >/dev/null; rm -f "$(tfile "$MK")"; rm -rf "${SD:?}/rc/$im"
 }
 
-run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone retention launcher
+run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust trust_layouts off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone retention launcher
 
 echo "asc: $pass passed, $fail failed"
 [ "$fail" = 0 ]

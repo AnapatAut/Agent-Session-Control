@@ -183,6 +183,15 @@ function look(e) {
            why: "", resOff: !!e.resurrect, sheetWhy: e.resurrect ? RES_OFF + ", so not this one until it is turned on." : "" };
 }
 const isOn = (e) => e.state === "on" || e.state === "duplicate" || (e.state || "").startsWith("on (");
+// On or Off for the chips and the filter: one asctl is starting or restarting is On, one it is
+// turning off Off (MARK), as their sections list them; else by its state (one under Needs
+// attention, as two claudes, counts by its state too).
+const onNow = (e) => MARK[e.mark] ? MARK[e.mark][1] === "on" : isOn(e);
+// The chips' figures: all, On and Off, each favorite counted once.
+function counts(favs) {
+  const on = favs.filter(onNow).length;
+  return { all: favs.length, on, off: favs.length - on };
+}
 
 // --- the list --------------------------------------------------------------------------------
 // Rows are kept by key across refreshes (every 5 s): one whose content is unchanged is not touched,
@@ -311,8 +320,8 @@ function section(title, pillCls, rows, note) {
 // The memory the favorites listed under On use (its header shows it; "" when none is known).
 function onUse(favs) { return usage(favs.filter((e) => shown(e) && look(e).group === "on")); }
 function shown(e) {
-  if (filter === "on") return isOn(e);
-  if (filter === "off") return !isOn(e);
+  if (filter === "on") return onNow(e);
+  if (filter === "off") return !onNow(e);
   return true;
 }
 
@@ -444,8 +453,7 @@ function draw() {
   syncSettings();
 
   // chips
-  const n = { all: s.favorites.length, on: s.favorites.filter(isOn).length };
-  n.off = n.all - n.on;
+  const n = counts(s.favorites);
   $("chips").replaceChildren(...[["all", "All"], ["on", "On"], ["off", "Off"]].map(([k, t]) => {
     const c = kids(el("button", t, "chip"), el("span", n[k], "n"));
     c.type = "button";
