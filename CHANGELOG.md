@@ -15,6 +15,31 @@ From 1.9.1, each version's **Claude Code** names the Claude Code versions that v
 with on real claudes (the test suites drive a fake one), or says it was not, when nothing in it
 touches how asctl talks to claude.
 
+## v1.9.2 — 2026-12-22 — New session works again on a folder Claude Code has not trusted yet
+
+### Fixed
+- **New session on a folder Claude Code has not trusted yet works again.** Since Claude Code
+  2.1.351 its prompts' footers are in lower case ("enter to confirm · esc to cancel"), and since
+  2.1.353 its trust prompt reads "Trust this folder?" with the folder under it. asctl looked for
+  the old wording, so it saw no prompt: a start that met one waited 40 s, said "no claude came up"
+  and forgot the session. asctl now reads both wordings, in either case. New session on such a
+  folder waits for trust again (Trust folder on the page, or `asctl trust ID`), and a new
+  favorite's prompt for its project's MCP servers is answered with Esc again (its one-server
+  footer, "Esc to reject", was not matched before either). A spinner's "esc to interrupt"
+  (as in "(3s · esc to interrupt)") is not taken for a prompt's footer.
+- **The page's On and Off chips match their lists.** A favorite asctl is starting or restarting
+  counted as Off on the chips and the filter but was listed under On; it now counts as On, and
+  one asctl is turning off as Off.
+
+### Claude Code
+Checked with real claudes on Claude Code 2.1.340, 2.1.351, 2.1.352, 2.1.353 and 2.1.354 (their
+trust prompts, read from the screen; their MCP prompts too, on all of them but 2.1.353), and end
+to end on 2.1.354 and 2.1.355 (New on a folder not trusted, Trust, its MCP prompt answered).
+
+### Upgrading
+Install the release as usual. Users keep their favorites, settings and event log, and run nothing
+(this release changes no unit); a running dashboard moves to it by itself.
+
 ## v1.9.1 — 2026-12-19 — Remote control turned on in a running claude no longer sends a message
 
 ### Fixed
