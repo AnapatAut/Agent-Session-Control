@@ -882,10 +882,13 @@ function hostLine(s, host) {
   return (typeof s.account === "string" && s.account ? s.account + "@" : "") + host;
 }
 
-// No setup, linger off, a watcher that stopped, dash.json's old "name": each a note ([text, class])
-// only while it is so.
+// No setup, linger off, a watcher that stopped, dash.json's old "name", Claude Code logged out:
+// each a note ([text, class]) only while it is so.
 function setupNotes(s) {
   const n = [];
+  if (s.logout && typeof s.logout.since === "number" && Array.isArray(s.logout.claudes) && s.logout.claudes.length)
+    n.push([`Claude Code's login expired ${expiredAt(s.logout.since, s.time)}: Remote Control dropped in ${someNames(s.logout.claudes)}. `
+      + "Run /login in any one; they all reconnect.", "notice"]);
   if (s.old_name === true)
     n.push(["dash.json's \"name\" is no longer used: the app is named after the machine (\"show_user\": true adds your account). Remove it.", "notice"]);
   if (s.setup === false) n.push(["Not set up: favorites won't come back after a reboot. Run asctl setup.", "notice"]);
@@ -895,6 +898,17 @@ function setupNotes(s) {
   if (s.setup && s.linger === false)
     n.push(["Linger is off: after a reboot, favorites come back only once you log in. Run asctl setup again to turn it on.", "notice"]);
   return n;
+}
+// Up to three claudes by name ("a", "a and b", "a, b and c"); more: the first two "and N more"
+function someNames(cs) {
+  const n = cs.map((c) => (c && typeof c.name === "string" && c.name) || "a claude");
+  if (n.length > 3) return `${n[0]}, ${n[1]} and ${n.length - 2} more`;
+  return n.length === 1 ? n[0] : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
+}
+// "at 13:09" on the server's day (now: its time), else "on 23 Dec, 13:09"
+function expiredAt(t, now) {
+  const d = new Date(t * 1000), n = new Date(now * 1000);
+  return (d.toDateString() === n.toDateString() ? "at " : "on " + dayMonth(t) + ", ") + hm(d);
 }
 
 // --- a favorite's history in its sheet: in words, with no pids, session ids or whole paths ---

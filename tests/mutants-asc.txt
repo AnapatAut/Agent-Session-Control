@@ -418,7 +418,7 @@ asc/watch.py %%%         st["up"][e["id4"]] = int(time.time()) %%%         st["u
 asc/watch.py %%%     if st["up_boot"] != boot: %%%     if False: %%% a session seen up in another boot: not logged as closed %%% exit_off
 asc/watch.py %%%             "up": {k: v for k, v in d("up").items() if type(v) is int}, %%%             "up": {}, %%% its tmux session closed by someone else: logged %%% exit_off
 asc/boot.py %%%             if cli.off_if_ended_in_pane(registry.find(registry.load(), e["id4"])): %%%             if False: %%% boot: one a person ended in its pane in this boot is turned off, not started %%% exit_off
-asc/events.py %%% "cwd", "closed"} %%% "cwd"} %%% its tmux session closed by someone else: logged %%% exit_off
+asc/events.py %%% "cwd", "closed", "logout" %%% "cwd", "logout" %%% its tmux session closed by someone else: logged %%% exit_off
 asc/cli.py %%%     return a + ["--debug=bridge", "--debug-file", rc_log(e["id4"])] %%%     return a %%% every start: claude's log of its remote control (only those lines), in asctl's folder, cleared first %%% rc_title
 asc/cli.py %%%     for f in (exit_file(e["id4"]), rc_log(e["id4"])): %%%     for f in (exit_file(e["id4"]),): %%% every start: claude's log of its remote control (only those lines), in asctl's folder, cleared first %%% rc_title
 asc/cli.py %%%         return i >= 0 and new.find(TITLE_OK, i) >= 0 %%%         return new.find(TITLE_OK) >= 0 %%% title_landed: only a success after a title sent, both after the rename began; not from a claude without the log; rc off %%% rc_title
@@ -604,7 +604,7 @@ asc/cli.py %%%         "no claude came up" + (f" (launcher {tilde(str(e['launche
 asc/events.py %%% "setup", "launcher", "trusted" %%% "setup", "trusted" %%% launcher -: cleared and logged; again: nothing changed, not logged %%% launcher
 asc/cli.py %%% "forget", "cwd", "launcher"} %%% "forget", "cwd"} %%% launcher: a file that fails the check refused (logged), nothing changed %%% launcher
 asc/rclive.py %%%     return status(pid) == "waiting" and prompt_text(steady(pane)) is None %%%     return False %%% rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said %%% rc_now
-asc/rclive.py %%%         if not wait_for(lambda: (session(pid) or {}).get("rc") or asked(pid, pane), confirm): %%%         if not wait_for(lambda: (session(pid) or {}).get("rc"), confirm): %%% rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said %%% rc_now
+asc/rclive.py %%%         if not wait_for(lambda: (session(pid) or {}).get("rc") or asked(pid, pane) or out() > n, confirm): %%%         if not wait_for(lambda: (session(pid) or {}).get("rc") or out() > n, confirm): %%% rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said %%% rc_now
 asc/rclive.py %%%         if (session(pid) or {}).get("rc"):⏎            return None⏎ %%%         pass⏎ %%% rc on: /remote-control alone (Claude Code 2.1.347 sends any text after it to Claude), confirmed from the session file; a title not claude's name said as from its next start %%% rc_now
 asc/rclive.py %%%         tmuxctl.send_pane(pane, "Escape")  # its user's question, not asctl's to answer: nothing chosen %%%         pass %%% rc on, Claude Code's one-time question instead: closed with Esc, nothing chosen, said %%% rc_now
 asc/rclive.py %%% why = enter(s, CMD, lambda scr, before: offers(pane, before)) %%% why = enter(s, CMD, lambda scr, before: None) %%% on: another command marked first in the menu: Enter not pressed, the prompt cleared %%% rc_menu
@@ -632,3 +632,60 @@ asc/cli.py %%%  or d[-1].lower() != MCP_MANY_FOOT): %%%  or d[-1] != MCP_MANY_FO
 asc/cli.py %%%  and not h.startswith("esc to interrupt") %%%  %%% a dialog's footer: a hint of its own (Enter to confirm, Esc to ...), not a spinner's esc to interrupt %%% trust_layouts
 asc/cli.py %%% h.startswith(("enter to confirm", "esc to ")) and %%% h.startswith(("esc to ",)) and %%% a dialog's footer: a hint of its own (Enter to confirm, Esc to ...), not a spinner's esc to interrupt %%% trust_layouts
 asc/cli.py %%%         return (f[0] if len(f) == 1 else ""), lines[q:] %%%         return (f[0] if f else ""), lines[q:] %%% trust_prompt, 2.1.353's: its folder the lines under the title (│ lines joined, or one that fits; two plain lines none); only as the last lines; either case %%% trust_layouts
+asc/login.py %%% — run /login\b") %%% — run /remote-control") %%% logged out: Claude Code's "run /login" line, its time and its words %%% logout
+asc/login.py %%%  or (sub != "bridge_status" and "Remote Control disconnected" in c): %%% : %%% logged out: not after a later line that rc is on or off, nor for a disconnect of another reason %%% logout
+asc/login.py %%% elif (sub == "bridge_status" and c.startswith(ACTIVE)) or %%% elif %%% logged out: not after a later line that rc is on or off, nor for a disconnect of another reason %%% logout
+asc/login.py %%%     return last if last and last[1] else None %%%     return last %%% logged out: not after a later line that rc is on or off, nor for a disconnect of another reason %%% logout
+asc/login.py %%% if b"Remote Control" not in raw and b"/remote-control" not in raw: %%% if b"Remote Control" not in raw: %%% logged out: not after a later line that rc is on or off, nor for a disconnect of another reason %%% logout
+asc/login.py %%%  and d.get("type") == "system" else None %%%  else None %%% logged out: not from a line with no time (or none that can be placed), not a system line's, or no transcript %%% logout
+asc/login.py %%%     return int(t.timestamp()) if t.tzinfo else None %%%     return int(t.timestamp()) %%% logged out: not from a line with no time (or none that can be placed), not a system line's, or no transcript %%% logout
+asc/login.py %%%     if not isinstance(ts, str):⏎        return None %%%  %%% logged out: not from a line with no time (or none that can be placed), not a system line's, or no transcript %%% logout
+asc/login.py %%%             continue  # the first line, cut by the seek, or a broken one %%%             break %%% logged out: Claude Code's "run /login" line, its time and its words %%% logout
+asc/login.py %%%         off, last = max(0, st.st_size - TAIL), None %%%         off, last = 0, None %%% logged out: only the end of a transcript is read %%% logout
+asc/login.py %%%     last = max(found, key=lambda x: x[0], default=None) %%%     last = min(found, key=lambda x: x[0], default=None) %%% logged out: a conversation in two folders goes by its newest line %%% logout
+asc/login.py %%%         if not s.get("rc") and g and (at is None or g[0] > at): %%%         if g and (at is None or g[0] > at): %%% logged out: not a claude that has rc now %%% logout
+asc/login.py %%%  and g and (at is None or g[0] > at): %%%  and g and (at is None or g[0] >= at): %%% logged out: the line and the login compared to the second, the same for the watcher and the page %%% logout
+asc/login.py %%%  and g and (at is None or g[0] > at): %%%  and g: %%% logged out: over once the login is newer %%% logout
+asc/login.py %%%     if memo and memo["ino"] == st.st_ino and memo["off"] <= st.st_size: %%%     if False: %%% logged out: a read goes on where the last stopped, however much came after its line; a line half written waits %%% logout
+asc/login.py %%%  and memo["ino"] == st.st_ino %%%  %%% logged out: a transcript replaced or cut read from its end again %%% logout
+asc/login.py %%%  and memo["off"] <= st.st_size: %%% : %%% logged out: a transcript replaced or cut read from its end again %%% logout
+asc/login.py %%%         if not raw.endswith(b"\n"):⏎            break %%%  %%% logged out: a read goes on where the last stopped, however much came after its line; a line half written waits %%% logout
+asc/login.py %%%         off += len(raw) %%%         pass %%% logged out: a read goes on where the last stopped, however much came after its line; a line half written waits %%% logout
+asc/login.py %%%     return last, {"ino": st.st_ino, "off": off, "last": last} %%%     return last, {"ino": st.st_ino, "off": off, "last": None} %%% logged out: a read goes on where the last stopped, however much came after its line; a line half written waits %%% logout
+asc/login.py %%%             x, m = _scan(f, (memos or {}).get(path)) %%%             x, m = _scan(f, None) %%% logged out: a read goes on where the last stopped, however much came after its line; a line half written waits %%% logout
+asc/login.py %%%  and m["off"] >= 0 %%%  %%% logged out: where reads stopped, read back checked, a broken one left out %%% logout
+asc/login.py %%%     return {p: dict(m, last=tuple(m["last"]) if m["last"] else None) %%%     return {p: m %%% logged out: where reads stopped, read back checked, a broken one left out %%% logout
+asc/watch.py %%%     st["rclines"] = seen %%%     pass %%% logged out: still seen after its claude wrote more than a first read takes (the watcher reads on where it stopped) %%% logout
+asc/watch.py %%%             "rclines": login.memos_checked(s.get("rclines")), %%%             "rclines": {}, %%% logged out: still seen after its claude wrote more than a first read takes (the watcher reads on where it stopped) %%% logout
+asc/watch.py %%% if s["live"]], st["rclines"], seen) %%% if s["live"]], None, seen) %%% logged out: still seen after its claude wrote more than a first read takes (the watcher reads on where it stopped) %%% logout
+asc/login.py %%%     return int(t.timestamp()) if t.tzinfo else None %%%     return t.timestamp() if t.tzinfo else None %%% logged out: the line and the login compared to the second, the same for the watcher and the page %%% logout
+asc/login.py %%%     out.sort(key=lambda x: x["since"]) %%%     out.sort(key=lambda x: -x["since"]) %%% logged out: every such claude, the first to lose it first %%% logout
+asc/login.py %%%         return int(os.stat(os.path.expanduser(CREDENTIALS)).st_mtime) %%%         return None %%% logged out: over once the login is newer %%% logout
+asc/login.py %%%  if rc.get(c["sid"]) is False and (at is None %%%  if (at is None %%% the page: a claude with rc again left out at once %%% logout
+asc/login.py %%%  if rc.get(c["sid"]) is False and (at is None %%%  if rc.get(c["sid"]) is not True and (at is None %%% the page: a claude that ended left out; none left, no note %%% logout
+asc/login.py %%% or c["since"] > at)] %%% or c["since"] >= at)] %%% the page: a claude that lost it at the login's second or before left out %%% logout
+asc/login.py %%%     at = login_at() if at is None else at %%%     at = login_at() %%% the page: a claude that lost it at the login's second or before left out %%% logout
+asc/login.py %%%     if not prev:⏎        return None⏎    at = login_at() if at is None else at %%%     at = login_at() if at is None else at %%% the page: a claude that ended left out; none left, no note %%% logout
+asc/login.py %%%  and x["claudes"] and all(ok(c) for c in x["claudes"])): %%%  and all(ok(c) for c in x["claudes"])): %%% logged out: a state read back checked, a broken one none %%% logout
+asc/login.py %%%     return {"since": x["since"], "why": x["why"][:200], %%%     return {"since": x["since"], "why": x["why"], %%% logged out: a state read back checked, a broken one none %%% logout
+asc/login.py %%%  and isinstance(c.get("name"), str) %%%  %%% logged out: a state read back checked, a broken one none %%% logout
+asc/watch.py %%%     if now and not prev: %%%     if now: %%% logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc %%% logout
+asc/watch.py %%%     elif prev and not now and at %%%     elif not now and at %%% logged in: nothing said, not for a session file of a claude long gone %%% logout
+asc/watch.py %%%     st["logout"] = now %%%     pass %%% logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc %%% logout
+asc/watch.py %%%             "logout": login.checked(s.get("logout")), %%%             "logout": None, %%% logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc %%% logout
+asc/watch.py %%%     _logout(st)⏎    data = registry.load() %%%     data = registry.load() %%% logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc %%% logout
+asc/watch.py %%% login.state([s for s in live.read_sessions() if s["live"]], %%% login.state(live.read_sessions(), %%% logged in: nothing said, not for a session file of a claude long gone %%% logout
+asc/watch.py %%%         first = now["claudes"][0]["name"] or "a claude" %%%         first = "a claude" %%% logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc %%% logout
+asc/watch.py %%%  and at is not None and at >= prev["since"]: %%% : %%% its claude ended, no new login: the state gone, no login event %%% logout
+asc/login.py %%%         m = GONE.match(c) if sub == "informational" else None %%%         m = GONE.search(c) %%% logged out: Claude Code's own lines only, by their kind: a claude's summary quoting them, or a line not starting with them, counts for nothing %%% logout
+asc/login.py %%%  if sub in ("informational", "local_command", "bridge_status") else None %%%  %%% logged out: Claude Code's own lines only, by their kind: a claude's summary quoting them, or a line not starting with them, counts for nothing %%% logout
+asc/login.py %%% (sub != "bridge_status" and "Remote Control disconnected" in c) %%% ("Remote Control disconnected" in c) %%% logged out: Claude Code's own lines only, by their kind: a claude's summary quoting them, or a line not starting with them, counts for nothing %%% logout
+asc/login.py %%%         if not s.get("session_id"):⏎            continue⏎        g = gone( %%%         g = gone( %%% logged out: not a session file with no session id %%% logout
+asc/login.py %%%             "claudes": [{"sid": c["sid"], "name": c["name"][:200], %%%             "claudes": [{"sid": c["sid"], "name": c["name"], %%% logged out: a state read back checked, a broken one none %%% logout
+asc/events.py %%% "closed", "logout", "login"} %%% "closed", "login"} %%% logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc %%% logout
+asc/events.py %%% "closed", "logout", "login"} %%% "closed", "logout"} %%% a new login: one event, the state gone, rc back by itself (nothing typed) %%% logout
+asc/dash.py %%%     return login.cleared(login.checked(w.get("logout") if isinstance(w, dict) else None), sessions) %%%     return login.checked(w.get("logout") if isinstance(w, dict) else None) %%% a new login: the page's note goes at once, before the watcher runs %%% logout
+asc/dash.py %%%             "logout": logout([s for s in live.read_sessions() if s["live"]]), %%%             "logout": None, %%% logged out: kept for the page, since when, why and which claudes %%% logout
+asc/rclive.py %%%         if out() > n and not (session(pid) or {}).get("rc"): %%%         if False: %%% rc on logged out: claude's "Run /login" said as logged out, never "check claude.ai" %%% logout
+asc/rclive.py %%%  or asked(pid, pane) or out() > n, confirm): %%%  or asked(pid, pane), confirm): %%% rc on logged out: claude's "Run /login" said as logged out, never "check claude.ai" %%% logout
+asc/rclive.py %%%     n = out() if on else 0 %%%     n = 0 %%% rc on after the login: on; the older "Run /login" answers not taken for this one %%% logout

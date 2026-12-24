@@ -21,7 +21,8 @@ On: `/remote-control` alone, never an argument: since Claude Code 2.1.347 `/remo
 <text>` also sends the text to Claude as a message. claude.ai's title is then claude's own name
 (--name at its start, or its last /rename): seen on claude.ai with 2.1.340 and 2.1.353, so no
 /rename follows. A question instead of remote control (Claude Code's one-time "Enable Remote
-Control", on a machine that never accepted it) is closed with Esc, nothing chosen.
+Control", on a machine that never accepted it) is closed with Esc, nothing chosen. Claude Code
+logged out answers "… Run /login" (its transcript): said as that, never "check claude.ai".
 Off: `/remote-control` opens a dialog (Disconnect this session / Show QR code / Continue,
 Continue selected, the session status "waiting"): once that dialog is open at the bottom of
 the screen, Up until Disconnect is selected, checked, then Enter (2.1.347's `/remote-control
@@ -34,7 +35,7 @@ import os
 import re
 import time
 
-from . import live, tmuxctl
+from . import live, login, tmuxctl
 
 TYPED_S = 5  # a key at its tmux session this recently: someone is at it, asctl does not type there
 TAKE_BACK_S = 15  # how long a take-back waits for its BSpaces to empty the prompt (a busy or slow claude)
@@ -338,12 +339,18 @@ def switch(s, on, confirm=10):
     """Turn remote control of the live claude s on or off now: None when done, else why not. Both
     type /remote-control alone; claude.ai's title is claude's own name (the module's docstring)."""
     pid, pane = s["pid"], s["pane"]["pane_id"]
+    # Claude Code logged out answers /remote-control with "Run /login" (asc/login.py), as its
+    # transcript records it: counted before typing, so an older answer is not taken for this one
+    out = lambda: answers(s["session_id"], login.ANSWER.encode())
+    n = out() if on else 0
     why = enter(s, CMD, lambda scr, before: offers(pane, before))
     if why:
         return why
     if on:
-        if not wait_for(lambda: (session(pid) or {}).get("rc") or asked(pid, pane), confirm):
+        if not wait_for(lambda: (session(pid) or {}).get("rc") or asked(pid, pane) or out() > n, confirm):
             return "typed, but its session file does not show the change yet; check claude.ai"
+        if out() > n and not (session(pid) or {}).get("rc"):
+            return "Claude Code is logged out (claude answered: Run /login); /login in any claude brings remote control back in all of them"
         if (session(pid) or {}).get("rc"):
             return None
         tmuxctl.send_pane(pane, "Escape")  # its user's question, not asctl's to answer: nothing chosen

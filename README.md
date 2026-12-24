@@ -287,7 +287,8 @@ opens) into that claude's own pane, never with text after it: since Claude Code 
 own name as the title (its name is the favorite's, from `--name` at its start), so nothing more is
 typed; a title other than its name (`--title`) is set at its next start (`--remote-control
 <title>`), and asctl says so. When Claude Code asks its one-time "Enable Remote Control" question
-instead, asctl closes it with Esc, chooses nothing, and says so. It types only when claude is idle,
+instead, asctl closes it with Esc, chooses nothing, and says so. When Claude Code is logged out
+(claude answers "Run /login"), asctl says that, not "check claude.ai". It types only when claude is idle,
 the pane not in copy mode, the prompt empty and nobody typing at its tmux session (no key from an
 attached client in the last 5 s, nor while it types), and checks the screen and the session file
 before and after. Otherwise it changes only the setting and says why. Claude counts as no longer
@@ -350,7 +351,16 @@ keeps 5 minutes of memory samples (available memory, and counters that only grow
 pages swapped, OOM kills), warns once (event log and tmux) under 15% available, and for each
 favorite whose claude runs alone in its own tmux session keeps its memory size (what the start
 gate expects), follows a new session id (a branch, a rewind) and a new folder (`/cd`), and sends
-a rename that claude was too busy to take. A favorite wanted on whose claude ended with its tmux
+a rename that claude was too busy to take. When Claude Code's login expires (or reaches its time
+limit), claudes drop their remote control one at a time, each writing Claude Code's line "Remote
+Control disconnected — … — run /login" in its conversation; others may keep it for hours. A
+running claude counts when the last line about its remote control is that one, newer than the
+last login (Claude Code's credentials file's modification time: only its time is read), and it
+has no remote control now: the watcher logs it once when the first one does and once when a new
+login ends it, and the page names them in one note meanwhile. A claude may write megabytes after
+that line, so each run reads only what each transcript added since the last (a first read: its
+last megabyte). It types nothing for it: one `/login` in any claude brings remote control back
+in the others by themselves. A favorite wanted on whose claude ended with its tmux
 session still up is logged once, with its exit code and the memory evidence. With
 `asctl auto-restart on` (off by default, it only logs; a first `asctl setup` turns it on) it is started again in its own pane when
 all hold: ended by a signal (143 SIGTERM, 137 SIGKILL) in this boot under an hour ago, memory

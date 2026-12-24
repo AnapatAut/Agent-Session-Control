@@ -32,7 +32,13 @@ Each run, one at a time (watch.lock; a run that finds another still going does n
     session is that one pane, still the shell asctl-wrap left (the PID in the exit record),
     running nothing, not scrolled back and with no one typing in the last 2 min (cli.pane_free,
     checked again just before), and no other restart in this run.
- 6. the length of each favorite's conversation counted on (asc/past.py, lengths.json); each one
+ 6. (looked at right after the memory sample, before 2) Claude Code's login gone (asc/login.py: a
+    claude's remote control dropped, "run /login"): logged once when the first claude shows it and
+    once when a new login ends it (when its claudes only end, it just goes); kept as "logout" for the page's note, which
+    names them, and where each live claude's transcript was read up to as "rclines" (a claude may
+    write megabytes after its line: each run reads only what was added). Nothing is typed for it:
+    one /login in any claude brings remote control back in the others by themselves;
+ 7. the length of each favorite's conversation counted on (asc/past.py, lengths.json); each one
     whose transcript is there marked (transcript_seen: its session id), so that a start can tell a
     conversation Claude Code's cleanup deleted from one that never had a message (cli.conversation_gone).
 watch.json keeps what a run tells the next, and "at", when the last run began (the dashboard
@@ -47,7 +53,7 @@ import re
 import sys
 import time
 
-from . import cli, events, live, memory, past, rclive, registry, tmuxctl
+from . import cli, events, live, login, memory, past, rclive, registry, tmuxctl
 
 RESTART_EVERY = 600    # at most one automatic restart of a favorite per 10 min,
 RESTART_LOOP = 1800    # and per 30 min once two came within an hour of each other (a kill loop)
@@ -65,6 +71,8 @@ def _state(d):
     ok = lambda x: (isinstance(x, dict) and isinstance(x.get("key"), str) and isinstance(x.get("reason"), str)
                     and x.get("has") in (True, False, None) and (x.get("proof") is None or isinstance(x.get("proof"), str)))
     return {"warned": s.get("warned") is True,
+            "logout": login.checked(s.get("logout")),
+            "rclines": login.memos_checked(s.get("rclines")),
             "dups": [x for x in s.get("dups", []) if isinstance(x, str)] if isinstance(s.get("dups"), list) else [],
             "ended": {k: x for k, x in d("ended").items() if ok(x)},
             "rename_tries": {k: v for k, v in d("rename_tries").items() if type(v) is int},
@@ -97,6 +105,7 @@ def run():
 def _run(st):
     samples = memory.add_sample(memory.sample())
     _memory_warning(st, samples[-1])
+    _logout(st)
     data = registry.load()
     for k in ("ended", "rename_tries", "failed", "up"):  # forgotten favorites
         st[k] = {i: v for i, v in st[k].items() if i in data["entries"]}
@@ -211,6 +220,28 @@ def _memory_warning(st, s):
     elif pct >= memory.WARN_PCT + 1 and st["warned"]:  # 1 point over, so it does not flap
         st["warned"] = False
         events.log("memory", None, f"memory back: {pct}% available")
+
+
+def _logout(st):
+    """Claude Code's login gone (asc/login.py): an event when the first claude shows it, and one when
+    none does any more because of a new login (none when its claudes only ended), the state kept
+    for the page. An error keeps the state as it was (said on stderr), never an event."""
+    prev = st["logout"]
+    seen = {}  # where each live claude's transcript was read up to (login._scan), for the next run
+    try:
+        now = login.state([s for s in live.read_sessions() if s["live"]], st["rclines"], seen)
+        at = login.login_at()
+    except Exception as x:
+        print(f"asctl watch: login state not read ({type(x).__name__}: {x})", file=sys.stderr)
+        return
+    st["rclines"] = seen
+    if now and not prev:
+        first = now["claudes"][0]["name"] or "a claude"
+        events.log("logout", None, f"Claude Code's login expired: remote control dropped in {first} ({now['why']}); "
+                                   f"/login in any claude, and the others reconnect by themselves")
+    elif prev and not now and at is not None and at >= prev["since"]:
+        events.log("login", None, "Claude Code is logged in again: its claudes reconnect remote control by themselves")
+    st["logout"] = now
 
 
 def _tell_tmux(msg):

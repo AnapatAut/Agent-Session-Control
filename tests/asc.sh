@@ -1219,6 +1219,211 @@ rm -f "$HOME/fake-hint"
 asctl off "$idr" --force >/dev/null; asctl forget "$idr" >/dev/null
 }
 
+# Claude Code's login gone (asc/login.py, item 36), per claude: real claudes lose it one at a
+# time, and others keep remote control meanwhile. First its reading, on transcripts written by
+# hand; then two favorites' claudes, both with rc live from their start: one loses its login (the
+# fake drops its rc and writes Claude Code's line), the other keeps rc; the watcher says it once,
+# the page's state names that claude, rc on reads claude's "Run /login" answer; a new login (the
+# credentials file's time) ends it, rc back by itself; then once more, ended by its claude ending.
+# The credentials file is this HOME's, empty: only its time is ever read. Last in the list: its
+# watcher runs leave events and memory samples that earlier cases (events, watcher_memory) count.
+case_logout() {
+# it writes and removes ~/.claude/.credentials.json: only ever this suite's own HOME
+case $HOME in "$T"/*) ;; *) stop "HOME is the suite's own for the logout case" "HOME=$HOME" ;; esac
+echo "== logged out: Claude Code's own lines read (asc/login.py)"
+mkdir -p "$HOME/.claude/projects/-unit" "$HOME/.claude/projects/-unitx"
+lu=$(python3 -I - "$REPO" "$HOME/.claude/projects/-unit" <<'EOF'
+import json, os, sys
+sys.path.insert(0, sys.argv[1]); from asc import login
+d = sys.argv[2]
+GONE = "Remote Control disconnected — OAuth token unavailable — run /login to restore Remote Control"
+# each row as Claude Code writes it: "is active" a bridge_status line, a command's answer a
+# local_command one, the others informational (or the subtype given)
+def sub(c): return "bridge_status" if c.startswith("/remote-control is active") else "local_command" if c.startswith("<local-command") else "informational"
+def tr(sid, *rows, at=d, pad=0):
+    with open(os.path.join(at, sid + ".jsonl"), "w") as f:
+        f.write('{"type":"system","content":"Remote Control disconnected — OAuth' + "\n")  # a line cut short, as a read from the middle meets one
+        for kind, ts, c, *s in rows:
+            row = {"type": kind, "subtype": s[0] if s else sub(c), "timestamp": ts, "content": c}
+            f.write(json.dumps(row if ts else {k: v for k, v in row.items() if k != "timestamp"}) + "\n")
+        for i in range(pad):  # a conversation going on after it, with nothing about remote control
+            f.write(json.dumps({"type": "user", "message": {"content": "x" * 1000}}) + "\n")
+A, B = "2026-12-24T06:09:47.437Z", "2026-12-24T07:00:00.000Z"
+tA, tB = 1798092587, 1798095600  # A and B in whole epoch seconds
+tr("a1", ("system", A, GONE))
+tr("a2", ("system", A, GONE), ("system", B, "/remote-control is active · Continue here"))
+tr("a3", ("system", A, GONE), ("system", B, "<local-command-stdout>Remote Control disconnected.</local-command-stdout>"))
+tr("a4", ("system", A, "/remote-control is active"), ("system", B, "Remote Control disconnected — Claude.ai login expired — run /login to restore Remote Control"))
+tr("a5", ("system", A, "<local-command-stdout>/remote-control requires a claude.ai subscription. Run /login to sign in with your claude.ai account.</local-command-stdout>"))
+tr("a6", ("system", "today", GONE))
+tr("a7", ("user", A, GONE))
+tr("a8", ("system", A, "Remote Control disconnected — Remote Control server rejected the request (HTTP 403) — run /remote-control to retry"))
+tr("a9", ("system", "2026-12-24T06:09:47", GONE))  # no zone: not a time asctl can place
+tr("a10", ("system", None, GONE))  # no timestamp at all
+# a claude's own summary of its work quoting Claude Code's lines: not Claude Code's line
+tr("q1", ("system", A, "Working on asctl: it reads " + GONE + " from the transcript", "away_summary"))
+tr("q2", ("system", A, GONE), ("system", B, "Next: what to do after Remote Control disconnected in a claude", "away_summary"))
+tr("q3", ("system", A, GONE), ("system", B, "Remote Control disconnected — OAuth token unavailable — run /login", "bridge_status"))
+tr("q4", ("system", A, "quoted: " + GONE))  # informational, but not starting with Claude Code's words
+tr("big", ("system", A, GONE), pad=1100)  # 1.1 MB after it: past the end a first read takes
+tr("two", ("system", B, GONE))  # in two folders: this one's line is the newer
+tr("two", ("system", A, "/remote-control is active"), at=d + "x")
+g = login.gone
+print("line" if g("a1") == (tA, "OAuth token unavailable") else "-")
+print("later" if g("a2") is None and g("a3") is None and g("a8") is None else "-")
+print("expired" if g("a4") == (tB, "Claude.ai login expired") else "-")
+print("bad" if g("a6") is None and g("a7") is None and g("a9") is None and g("a10") is None and g("none") is None else "-")
+print("quoted" if g("q1") is None and g("q2") == (tA, "OAuth token unavailable") and g("q3") == (tA, "OAuth token unavailable") and g("q4") is None else "-")
+print("tail" if g("big") is None and os.path.getsize(os.path.join(d, "big.jsonl")) > 1100000 else "-")
+# read on where the last read stopped: a line followed by more than a first read takes is kept;
+# a line still being written (no newline) waits; a transcript replaced is read from its end again
+p = os.path.join(d, "grow.jsonl")
+tr("grow", ("system", A, "/remote-control is active"))
+seen = {}; g("grow", None, seen); m1 = seen[p]
+with open(p, "a") as f:
+    f.write(json.dumps({"type": "system", "subtype": "informational", "timestamp": B, "content": GONE}))  # no newline yet
+seen = {}; x1 = g("grow", {p: m1}, seen); m2 = seen[p]
+with open(p, "a") as f:
+    f.write("\n" + "".join(json.dumps({"type": "user", "message": {"content": "x" * 1000}}) + "\n" for i in range(1100)))
+seen = {}; x2 = g("grow", {p: m2}, seen); m3 = seen[p]
+print("grow" if x1 is None and m2["off"] == m1["off"] and x2 == (tB, "OAuth token unavailable") and m3["off"] == os.path.getsize(p)
+      and g("grow", {p: m3}) == (tB, "OAuth token unavailable") and g("grow") is None else "-")
+# another file in its place, longer than where the read stopped, its line before that point: its own end read
+pad = json.dumps({"type": "user", "message": {"content": "y" * 1000}}) + "\n"
+with open(os.path.join(d, "new.jsonl"), "w") as f:
+    f.write(pad * (m3["off"] // len(pad) - 2) + json.dumps({"type": "system", "subtype": "informational", "timestamp": A, "content": GONE}) + "\n" + pad * 3)
+os.replace(os.path.join(d, "new.jsonl"), p)
+r1 = g("grow", {p: m3})
+seen = {}; g("grow", None, seen); m4 = seen[p]
+with open(p, "r+") as f:  # the same file cut, and written again shorter than where the read stopped
+    f.truncate(0); f.write(json.dumps({"type": "system", "subtype": "informational", "timestamp": B, "content": GONE}) + "\n")
+r2 = g("grow", {p: m4})
+print("replaced" if r1 == (tA, "OAuth token unavailable") and m4["last"] == (tA, "OAuth token unavailable") and r2 == (tB, "OAuth token unavailable") else "-")
+mc = login.memos_checked
+print("memos" if mc({p: dict(m3, last=list(m3["last"]))}) == {p: m3} and mc({p: {"ino": 1, "off": 0, "last": None}}) == {p: {"ino": 1, "off": 0, "last": None}}
+      and all(mc({p: v}) == {} for v in ({"ino": "1", "off": 0, "last": None}, {"ino": 1, "off": -1, "last": None}, {"ino": 1, "off": 0, "last": [1]},
+                                         {"ino": 1, "off": 0, "last": ["1", None]}, None)) and mc([]) == {} else "-")
+print("two" if g("two") == (tB, "OAuth token unavailable") else "-")
+cred = os.path.expanduser("~/.claude/.credentials.json")
+open(cred, "w").close(); os.utime(cred, (tA - 60, tA - 60))
+s = lambda sid, rc=False: {"session_id": sid, "rc": rc, "name": "n-" + sid}
+c = lambda sid, t: {"sid": sid, "name": "n-" + sid, "since": t}
+print("answer" if login.state([s("a5")]) is None else "-")
+print("nosid" if login.state([{"session_id": None, "rc": False, "name": "x"}]) is None else "-")
+print("state" if login.state([s("a1"), s("a2")]) == {"since": tA, "why": "OAuth token unavailable", "claudes": [c("a1", tA)]} else "-")
+print("first" if login.state([s("a4"), s("a1")]) == {"since": tA, "why": "OAuth token unavailable", "claudes": [c("a1", tA), c("a4", tB)]} else "-")
+print("others" if login.state([s("a1"), s("a2", True)]) == {"since": tA, "why": "OAuth token unavailable", "claudes": [c("a1", tA)]} else "-")
+print("rc" if login.state([s("a1", True)]) is None else "-")
+prev = {"since": tA, "why": "w", "claudes": [c("a1", tA), c("a4", tB)]}
+print("rcclear" if login.cleared(prev, [s("a1", True), s("a4")]) == {"since": tB, "why": "w", "claudes": [c("a4", tB)]} else "-")
+print("ended" if login.cleared(prev, [s("a4")]) == {"since": tB, "why": "w", "claudes": [c("a4", tB)]} and login.cleared(prev, []) is None
+      and login.cleared(None, [s("a1")]) is None else "-")
+print("boundary" if login.cleared(prev, [s("a1"), s("a4")], at=tB) is None and login.cleared(prev, [s("a1"), s("a4")], at=tB - 1) == {"since": tB, "why": "w", "claudes": [c("a4", tB)]} else "-")
+os.utime(cred, (tA + 0.2, tA + 0.2))  # written in the line's second, before it: the same second for both
+print("second" if login.state([s("a1")]) is None and login.cleared(prev, [s("a1")]) is None else "-")
+os.utime(cred, (tA + 60, tA + 60))
+print("login" if login.state([s("a1")]) is None and login.cleared(prev, [s("a1"), s("a4")]) == {"since": tB, "why": "w", "claudes": [c("a4", tB)]} else "-")
+os.unlink(cred)
+print("nofile" if login.login_at() is None and login.state([s("a1")]) == {"since": tA, "why": "OAuth token unavailable", "claudes": [c("a1", tA)]} else "-")
+ok = login.checked(prev) == prev and login.checked(dict(prev, why="w" * 300))["why"] == "w" * 200 \
+    and login.checked(dict(prev, claudes=[dict(c("a1", tA), name="n" * 300)]))["claudes"][0]["name"] == "n" * 200
+print("checked" if ok and all(login.checked(x) is None for x in (None, [], dict(prev, since="1"), dict(prev, claudes=[]),
+      dict(prev, claudes=[{"sid": "a1", "name": 5, "since": tA}]), dict(prev, why=None))) else "-")
+EOF
+)
+grep -qx line <<<"$lu" && ok "logged out: Claude Code's \"run /login\" line, its time and its words" || bad "logged out: Claude Code's \"run /login\" line, its time and its words" "$lu"
+grep -qx later <<<"$lu" && ok "logged out: not after a later line that rc is on or off, nor for a disconnect of another reason" || bad "logged out: not after a later line that rc is on or off, nor for a disconnect of another reason" "$lu"
+grep -qx expired <<<"$lu" && ok "logged out: \"Claude.ai login expired\", after rc was on" || bad "logged out: \"Claude.ai login expired\", after rc was on" "$lu"
+grep -qx bad <<<"$lu" && ok "logged out: not from a line with no time (or none that can be placed), not a system line's, or no transcript" || bad "logged out: not from a line with no time (or none that can be placed), not a system line's, or no transcript" "$lu"
+grep -qx quoted <<<"$lu" && ok "logged out: Claude Code's own lines only, by their kind: a claude's summary quoting them, or a line not starting with them, counts for nothing" || bad "logged out: Claude Code's own lines only, by their kind: a claude's summary quoting them, or a line not starting with them, counts for nothing" "$lu"
+grep -qx tail <<<"$lu" && ok "logged out: only the end of a transcript is read" || bad "logged out: only the end of a transcript is read" "$lu"
+grep -qx two <<<"$lu" && ok "logged out: a conversation in two folders goes by its newest line" || bad "logged out: a conversation in two folders goes by its newest line" "$lu"
+grep -qx grow <<<"$lu" && ok "logged out: a read goes on where the last stopped, however much came after its line; a line half written waits" || bad "logged out: a read goes on where the last stopped, however much came after its line; a line half written waits" "$lu"
+grep -qx replaced <<<"$lu" && ok "logged out: a transcript replaced or cut read from its end again" || bad "logged out: a transcript replaced or cut read from its end again" "$lu"
+grep -qx memos <<<"$lu" && ok "logged out: where reads stopped, read back checked, a broken one left out" || bad "logged out: where reads stopped, read back checked, a broken one left out" "$lu"
+grep -qx nosid <<<"$lu" && ok "logged out: not a session file with no session id" || bad "logged out: not a session file with no session id" "$lu"
+grep -qx answer <<<"$lu" && ok "logged out: not from /remote-control's \"Run /login\" answer alone" || bad "logged out: not from /remote-control's \"Run /login\" answer alone" "$lu"
+grep -qx state <<<"$lu" && ok "logged out: the claude with its line, since then, when the login is older" || bad "logged out: the claude with its line, since then, when the login is older" "$lu"
+grep -qx first <<<"$lu" && ok "logged out: every such claude, the first to lose it first" || bad "logged out: every such claude, the first to lose it first" "$lu"
+grep -qx others <<<"$lu" && ok "logged out: whatever other claudes show (they lose it one at a time)" || bad "logged out: whatever other claudes show (they lose it one at a time)" "$lu"
+grep -qx rc <<<"$lu" && ok "logged out: not a claude that has rc now" || bad "logged out: not a claude that has rc now" "$lu"
+grep -qx rcclear <<<"$lu" && ok "the page: a claude with rc again left out at once" || bad "the page: a claude with rc again left out at once" "$lu"
+grep -qx ended <<<"$lu" && ok "the page: a claude that ended left out; none left, no note" || bad "the page: a claude that ended left out; none left, no note" "$lu"
+grep -qx boundary <<<"$lu" && ok "the page: a claude that lost it at the login's second or before left out" || bad "the page: a claude that lost it at the login's second or before left out" "$lu"
+grep -qx second <<<"$lu" && ok "logged out: the line and the login compared to the second, the same for the watcher and the page" || bad "logged out: the line and the login compared to the second, the same for the watcher and the page" "$lu"
+grep -qx login <<<"$lu" && ok "logged out: over once the login is newer" || bad "logged out: over once the login is newer" "$lu"
+grep -qx nofile <<<"$lu" && ok "logged out: no credentials file, the lines alone" || bad "logged out: no credentials file, the lines alone" "$lu"
+grep -qx checked <<<"$lu" && ok "logged out: a state read back checked, a broken one none" || bad "logged out: a state read back checked, a broken one none" "$lu"
+rm -rf "${HOME:?}/.claude/projects/-unit" "${HOME:?}/.claude/projects/-unitx"
+echo "== logged out: the watcher says it once, rc on reads claude's answer"
+server_up
+: > "$HOME/claude-args.log"
+: > "$HOME/.claude/.credentials.json"; touch -d '-1 hour' "$HOME/.claude/.credentials.json"
+SL=22222222-3333-4444-8555-000000000036
+SK=22222222-3333-4444-8555-000000000037
+printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$W" "$SL" > "$(tnew "$SL" "$W")"
+printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$W" "$SK" > "$(tnew "$SK" "$W")"
+asctl fav "$SL" --name lout >/dev/null && asctl fav "$SK" --name lkeep >/dev/null || stop "two favorites for logged out"
+il=$(jq -r --arg s "$SL" '.entries[] | select(.session_id == $s) | .id4' "$REG")
+ik=$(jq -r --arg s "$SK" '.entries[] | select(.session_id == $s) | .id4' "$REG")
+asctl rc "$il" on --next-start >/dev/null && asctl on "$il" >/dev/null && claude_in "lout-$il" >/dev/null || stop "a claude with rc for logged out"
+asctl rc "$ik" on --next-start >/dev/null && asctl on "$ik" >/dev/null && claude_in "lkeep-$ik" >/dev/null || stop "a second claude with rc"
+bridge() { jq -r 'select(.name == "'"$1"'") | .bridgeSessionId // ""' "$HOME"/.claude/sessions/*.json; }
+[ -n "$(bridge "lout-$il")" ] && [ -n "$(bridge "lkeep-$ik")" ] || stop "their rc live from their start"
+page() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from asc import dash; print(json.dumps(dash.snapshot()[0]["logout"]))' "$REPO"; }
+# a session file left by a claude gone long ago (no such process), of a conversation whose last line says its login is gone
+SG=22222222-3333-4444-8555-000000000038
+mkdir -p "$HOME/.claude/projects/-gone"
+printf '{"type":"system","subtype":"informational","timestamp":"%s","content":"Remote Control disconnected — OAuth token unavailable — run /login to restore Remote Control"}\n' "$(date -u +%FT%T.000Z)" > "$HOME/.claude/projects/-gone/$SG.jsonl"
+sfile 4000000 "$SG" 1
+o0=$(evn logout); i0=$(evn login)
+watch; r=$?; [ "$r" = 0 ] && [ "$(evn logout)" = "$o0" ] && [ "$(evn login)" = "$i0" ] && [ "$(jq -c .logout "$SD/watch.json")" = null ] && [ "$(page)" = null ] \
+	&& ok "logged in: nothing said, not for a session file of a claude long gone" || bad "logged in: nothing said, not for a session file of a claude long gone" "logged in: $(jq -c .logout "$SD/watch.json") / $(page)"
+touch "$HOME/fake-logged-out-$SL"; flagged
+poll 5 seen 'rc: logged out' "$HOME/claude-args.log" || stop "the fake claude logged out"
+watch; watch
+[ "$(evn logout)" = $((o0 + 1)) ] && last logout | seen -F "Claude Code's login expired: remote control dropped in lout-$il (OAuth token unavailable); /login in any claude, and the others reconnect by themselves" \
+	&& [ "$(last logout | jq -r .by)" = watch ] && [ "$(last logout | jq -r .id4)" = null ] && [ -n "$(bridge "lkeep-$ik")" ] \
+	&& ok "logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc" || bad "logged out: one event of no favorite, naming the claude, however many runs see it, while another keeps rc" "logout events: $(evn logout) / $(last logout) / keep: $(bridge "lkeep-$ik")"
+jq -e --arg s "$SL" '.logout.since > now - 60 and .logout.why == "OAuth token unavailable" and ([.logout.claudes[].sid] == [$s])' "$SD/watch.json" >/dev/null \
+	&& [ "$(page | jq -c '[.why, [.claudes[].name]]')" = "[\"OAuth token unavailable\",[\"lout-$il\"]]" ] \
+	&& ok "logged out: kept for the page, since when, why and which claudes" || bad "logged out: kept for the page, since when, why and which claudes" "state: $(jq -c .logout "$SD/watch.json") / $(page)"
+# its claude goes on working: more than a first read takes after its line (as real ones did, 8 to 12 MB)
+python3 -I -c 'import json, sys
+with open(sys.argv[1], "a") as f:
+    f.write("".join(json.dumps({"type": "user", "message": {"content": "x" * 1000}}) + "\n" for i in range(1100)))' "$HOME/.claude/projects/-fake/$SL.jsonl"
+watch
+[ "$(evn login)" = "$i0" ] && jq -e --arg s "$SL" '[.logout.claudes[].sid] == [$s]' "$SD/watch.json" >/dev/null \
+	&& jq -e --arg p "$HOME/.claude/projects/-fake/$SL.jsonl" --argjson n "$(stat -c %s "$HOME/.claude/projects/-fake/$SL.jsonl")" '.rclines[$p].off == $n' "$SD/watch.json" >/dev/null \
+	&& ok "logged out: still seen after its claude wrote more than a first read takes (the watcher reads on where it stopped)" || bad "logged out: still seen after its claude wrote more than a first read takes (the watcher reads on where it stopped)" "after more: $(evn login) / $(jq -c '[.logout, (.rclines | length)]' "$SD/watch.json")"
+out=$(asctl rc "$il" on); seen -F "not changed now: Claude Code is logged out (claude answered: Run /login); /login in any claude brings remote control back in all of them" <<<"$out" \
+	&& [ -z "$(bridge "lout-$il")" ] && ok "rc on logged out: claude's \"Run /login\" said as logged out, never \"check claude.ai\"" || bad "rc on logged out: claude's \"Run /login\" said as logged out, never \"check claude.ai\"" "rc on: $out"
+out=$(asctl rc "$il" on); seen -F "Claude Code is logged out (claude answered: Run /login)" <<<"$out" && [ "$(grep -c 'line: /remote-control$' "$HOME/claude-args.log")" = 2 ] \
+	&& ok "rc on logged out again: typed again, said again" || bad "rc on logged out again: typed again, said again" "rc on again: $out"
+rm -f "$HOME/fake-logged-out-$SL"; touch "$HOME/.claude/.credentials.json"; flagged
+[ "$(page)" = null ] && ok "a new login: the page's note goes at once, before the watcher runs" || bad "a new login: the page's note goes at once, before the watcher runs" "page: $(page)"
+watch; watch
+[ "$(evn login)" = $((i0 + 1)) ] && last login | seen -F "Claude Code is logged in again: its claudes reconnect remote control by themselves" && [ "$(jq -c .logout "$SD/watch.json")" = null ] \
+	&& [ -n "$(bridge "lout-$il")" ] && ok "a new login: one event, the state gone, rc back by itself (nothing typed)" || bad "a new login: one event, the state gone, rc back by itself (nothing typed)" "login: $(evn login) / $(jq -c .logout "$SD/watch.json") / $(bridge "lout-$il")"
+asctl rc "$il" off >/dev/null && [ -z "$(bridge "lout-$il")" ] || stop "rc off after the login"
+out=$(asctl rc "$il" on); seen -F "live now" <<<"$out" && [ -n "$(bridge "lout-$il")" ] \
+	&& ok "rc on after the login: on; the older \"Run /login\" answers not taken for this one" || bad "rc on after the login: on; the older \"Run /login\" answers not taken for this one" "rc on after login: $out"
+[ "$(grep 'line: ' "$HOME/claude-args.log" | grep -vc 'line: /rename ')" = 4 ] && ok "nothing else typed: rc on twice logged out, off and on after, nothing in the claude that kept rc, no reconnect by asctl" || bad "nothing else typed: rc on twice logged out, off and on after, nothing in the claude that kept rc, no reconnect by asctl" "lines: $(grep 'line: ' "$HOME/claude-args.log")"
+touch "$HOME/fake-logged-out-$SL"; flagged
+# shellcheck disable=SC2329  # run only through poll
+twice() { [ "$(grep -c 'rc: logged out' "$HOME/claude-args.log")" -ge 2 ]; }
+poll 5 twice || stop "the fake claude logged out again"
+watch
+[ "$(evn logout)" = $((o0 + 2)) ] || stop "logged out again"
+asctl off "$il" --force >/dev/null
+watch
+[ "$(evn login)" = $((i0 + 1)) ] && [ "$(jq -c .logout "$SD/watch.json")" = null ] \
+	&& ok "its claude ended, no new login: the state gone, no login event" || bad "its claude ended, no new login: the state gone, no login event" "ended: $(evn login) / $(last login) / $(jq -c .logout "$SD/watch.json")"
+rm -f "$HOME/fake-logged-out-$SL" "$HOME/.claude/sessions/4000000.json"; rm -rf "${HOME:?}/.claude/projects/-gone"
+asctl off "$ik" --force >/dev/null; asctl forget "$il" >/dev/null; asctl forget "$ik" >/dev/null
+rm -f "$HOME/.claude/.credentials.json" "$(tfile "$SL")" "$(tfile "$SK")"
+}
+
 # rc off through a command menu drawn in other ways (split off case rc_now, whose checks before
 # these take 12 s). Setup: a favorite of its own conversation (rcnow2), rc on (live from its
 # start, as rc_now leaves it here), its claude idle; the claude log from here on.
@@ -3406,7 +3611,7 @@ rm -f "$HOME/fake-title-silent"
 asctl off "$im" --force >/dev/null; asctl forget "$im" >/dev/null; rm -f "$(tfile "$MK")"; rm -rf "${SD:?}/rc/$im"
 }
 
-run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust trust_layouts off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone retention launcher
+run_cases asc no_tmux_server version main shared_stale guards on_gates new_session rc_now rc_menu_off rc_menu events rc_slow rc_slow_seen rc_slow_typed rc_left new_name restart_name outside outside_hold outside_bg restart_copies restart_ended watcher_memory watcher_follow watcher_ended watcher_reasons watcher_others boot boot_after asctl_setup trust_watch mcp_prompt mcp_trust trust_layouts off_survivor shell_start tmux_silent start_folder exit_off rc_title marks gone retention launcher logout
 
 echo "asc: $pass passed, $fail failed"
 [ "$fail" = 0 ]

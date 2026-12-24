@@ -19,6 +19,12 @@
 # "waiting"; Up from the top wraps to the bottom), Up/Down and Enter, Esc closes it.
 # $HOME/fake-rc-ask: "/remote-control" while off asks first (Claude Code's one-time question:
 # Enable Remote Control / Never mind; status "waiting"; Esc closes it, logged "rc: asked, closed").
+# $HOME/fake-logged-out (every fake claude) or $HOME/fake-logged-out-<session id> (that one only:
+# real claudes lose it one at a time): Claude Code's login gone (2.1.353, 2026-12-24): rc live drops, with the
+# transcript line "Remote Control disconnected — OAuth token unavailable — run /login to restore
+# Remote Control" (system, informational); "/remote-control" while off answers "/remote-control
+# requires a claude.ai subscription. Run /login …" (a local_command line), rc stays off. The flag
+# gone again (a /login anywhere): rc back by itself, no line (as real claudes did).
 # Lines entered are logged. A "/word" being typed shows a command menu under the box
 # (Enter takes its first entry, marked ❯ as 2.1.318 marks it). Up in an empty prompt brings back
 # the last line entered. $HOME/fake-menu-above: the menu shows above the box, the status line
@@ -206,6 +212,10 @@ mkdir -p "$HOME/.claude/sessions"
 cwd=$PWD; buf=""; dialog=0; sel=2; last=""; pend=0; was=""; at=0; task=""; started=${EPOCHREALTIME/./}; started=$((started / 1000))
 write() {
 	local status=idle bridge=""; [ -e "$HOME/fake-busy" ] && status=busy; [ -e "$HOME/fake-wait" ] && status=waiting
+	if logged_out && [ -n "$rc" ]; then
+		lost=$rc; rc=""; record informational "Remote Control disconnected — OAuth token unavailable — run /login to restore Remote Control"
+		echo "pid=$$ rc: logged out" >> "$log"
+	elif ! logged_out && [ -n "$lost" ]; then rc=$lost; lost=""; echo "pid=$$ rc: back after a login" >> "$log"; fi
 	[ -e "$HOME/fake-busy-typed" ] && [ -n "$buf" ] && status=busy
 	[ $dialog != 0 ] && status=waiting
 	[ -n "$rc" ] && bridge=',"bridgeSessionId":"'"$rc"'"'
@@ -281,6 +291,13 @@ now_ms() { local t=${EPOCHREALTIME/./}; echo $((t / 1000)); }
 trace() { [ -z "${ASC_TRACE-}" ] || printf '%s %s %s\n' "$(now_ms)" "$$" "$*" >> "$HOME/fake-trace.log"; }
 menu_at=0
 said=""
+lost=""
+logged_out() { [ -e "$HOME/fake-logged-out" ] || [ -e "$HOME/fake-logged-out-$sid" ]; }
+# a system line in the transcript, as claude writes it (with its time, to the millisecond)
+record() {
+	mkdir -p "$HOME/.claude/projects/-fake"
+	printf '{"type":"system","subtype":"%s","timestamp":"%s","content":"%s"}\n' "$1" "$(date -u +%FT%T.%3NZ)" "$2" >> "$HOME/.claude/projects/-fake/$sid.jsonl"
+}
 rc_on() {
 	rcn=$((rcn + 1)); rc=session_live_$rcn
 	[ -e "$HOME/fake-rc-same" ] && [ -n "${oldrc-}" ] && rc=$oldrc
@@ -289,7 +306,10 @@ enter() {
 	echo "pid=$$ line: $buf" >> "$log"
 	case $buf in
 	"/remote-control")
-		if [ -z "$rc" ] && [ -e "$HOME/fake-rc-ask" ]; then dialog=2
+		if [ -z "$rc" ] && logged_out; then
+			said="/remote-control requires a claude.ai subscription. Run /login to sign in with your claude.ai account."
+			record local_command "<local-command-stdout>$said</local-command-stdout>"
+		elif [ -z "$rc" ] && [ -e "$HOME/fake-rc-ask" ]; then dialog=2
 		elif [ -z "$rc" ]; then rc_on; said="/remote-control is active"
 		elif [ -e "$HOME/fake-slow-dialog" ]; then pend=$(($(now_ms) + 1500)); said="quoted:   ❯ 1. Disconnect this session"
 		else dialog=1; sel=2; fi ;;

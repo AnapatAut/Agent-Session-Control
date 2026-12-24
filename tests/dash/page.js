@@ -65,6 +65,22 @@ check("dash.json's old name: a note to remove it, first among the notes; none wi
     && t({ old_name: true, linger: false }).length === 2
     && [false, undefined, null, "true", 1].every((v) => t({ old_name: v }).length === 0);
 })()`);
+check("Claude Code's login gone: one note, first, with when it expired (that day: the time; another day: day, month and time) and the claudes by name (up to three; more: two and how many more); none without, or with no number or no claude", `(() => {
+  const t = (o) => setupNotes(Object.assign({ setup: true, watch_at: T, time: T }, o)).map((x) => x[0] + " / " + x[1]);
+  const n = new Date(T * 1000), day = new Date(n.getFullYear(), n.getMonth(), n.getDate(), 0, 5).getTime() / 1000;
+  const before = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 2, 13, 9).getTime() / 1000;
+  const cs = (...names) => names.map((name) => ({ sid: "s-" + name, name, since: day }));
+  const lo = (since, ...names) => ({ logout: { since, why: "OAuth token unavailable", claudes: cs(...names) } });
+  const note = (w, who) => "Claude Code's login expired " + w + ": Remote Control dropped in " + who + ". Run /login in any one; they all reconnect. / notice";
+  return JSON.stringify(t(lo(day, "a-1"))) === JSON.stringify([note("at 00:05", "a-1")])
+    && t(lo(day, "a-1", "b-2"))[0] === note("at 00:05", "a-1 and b-2")
+    && t(lo(day, "a-1", "b-2", "c-3"))[0] === note("at 00:05", "a-1, b-2 and c-3")
+    && t(lo(day, "a-1", "b-2", "c-3", "d-4", "e-5", "f-6"))[0] === note("at 00:05", "a-1, b-2 and 4 more")
+    && t(lo(day, ""))[0] === note("at 00:05", "a claude")
+    && t(lo(before, "a-1"))[0] === note("on " + new Date(before * 1000).toLocaleDateString([], { day: "numeric", month: "short" }) + ", 13:09", "a-1")
+    && t(Object.assign(lo(day, "a-1"), { linger: false })).length === 2 && t(Object.assign(lo(day, "a-1"), { old_name: true }))[0] === note("at 00:05", "a-1")
+    && [null, undefined, {}, { since: "1", claudes: cs("a") }, { since: day }, { since: day, claudes: [] }].every((v) => t({ logout: v }).length === 0);
+})()`);
 check("under the heading: the account @ the host; the host alone from an older server (no account), a blank one or one not text", `(() => {
   const h = "box.example.net";
   return hostLine({ account: "demo" }, h) === ["demo", h].join("@") && hostLine({}, h) === h

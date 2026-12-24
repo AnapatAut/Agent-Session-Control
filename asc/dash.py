@@ -75,7 +75,7 @@ import threading
 import time
 import urllib.parse
 
-from . import boot, cli, events, icons, live, memory, past, registry, setup, tmuxctl
+from . import boot, cli, events, icons, live, login, memory, past, registry, setup, tmuxctl
 from .registry import RegistryError
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -398,6 +398,14 @@ def watch_at():
     return t if type(t) is int and t > 0 else None
 
 
+def logout(sessions):
+    """The claudes that show Claude Code's login gone, as the watcher last saw them (asc/login.py:
+    {"since", "why", "claudes"}), or None; without each one that has remote control again, ended,
+    or lost it before a new login, at once, not at the watcher's next run."""
+    w = registry.read_private(os.path.join(registry.state_dir(), "watch.json"))
+    return login.cleared(login.checked(w.get("logout") if isinstance(w, dict) else None), sessions)
+
+
 _setup = {"at": -1e9, "ok": None}
 
 
@@ -519,6 +527,10 @@ def _snapshot(tmux_error=""):
             "tmux_error": tmux_error,
             "favorites": favs, "active": active, "unknown_files": unknown,
             "boot": boot_status(), "watch_at": watch_at(), "setup": set_up(), "linger": setup.linger_on(), "events_v": events_version(),
+            # the claudes that lost remote control with Claude Code's login, until a /login (None:
+            # none); the session files as the watcher reads them (not live.live's, which shows a
+            # parked claude's job in its place)
+            "logout": logout([s for s in live.read_sessions() if s["live"]]),
             "version": VERSION,
             # Claude Code's cleanupPeriodDays as asctl knows it (cli.keep_days; None: not known), and
             # the user's and the managed settings' own (None: not set)
