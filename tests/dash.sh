@@ -1308,11 +1308,13 @@ echo "== a new release: the server follows it (from systemd's socket only)"
 fresh; dash_conf /u; tmux_up
 release_up
 [ "$(ver)" = "$V (release $A)" ] && ok "release: on systemd's socket it runs the release current points at" || bad "release: on systemd's socket it runs the release current points at" "version $(ver): $(tail -3 "$T/sa.err")"
-page_get
-seen "name=\"asctl-version\" content=\"$V (release $A)\"" "$T/page" && ok "release: the page carries the version of the server that sent it" || bad "release: the page carries the version of the server that sent it" "$(grep -o 'name="asctl-version"[^>]*' "$T/page")"
 # Each server looks once a second; one that exits takes up to 0.5 s more to stop taking requests
 stays() { sleep 2.5; ! seen 'installed: exiting' "$T/sa.err" && [ "$(starts)" = 1 ] && [ "$(ver)" = "$V (release $A)" ]; }
+# before the page: a server that took the unchanged current for a new release exits at its first
+# look, and page_get (a setup step) could land in that exit and stop the case before this check
 stays && ok "release: current unchanged: the same server" || bad "release: current unchanged: the same server" "starts $(starts), version $(ver): $(tail -2 "$T/sa.err")"
+page_get
+seen "name=\"asctl-version\" content=\"$V (release $A)\"" "$T/page" && ok "release: the page carries the version of the server that sent it" || bad "release: the page carries the version of the server that sent it" "$(grep -o 'name="asctl-version"[^>]*' "$T/page")"
 point "$T/elsewhere/releases/cccccccccccc"
 stays && ok "release: current at a release in another releases/ folder: it stays" || bad "release: current at a release in another releases/ folder: it stays" "starts $(starts), version $(ver): $(tail -2 "$T/sa.err")"
 point releases/stage-x
