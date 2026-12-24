@@ -15,6 +15,41 @@ From 1.9.1, each version's **Claude Code** names the Claude Code versions that v
 with on real claudes (the test suites drive a fake one), or says it was not, when nothing in it
 touches how asctl talks to claude.
 
+## v1.10.0 — 2026-12-24 — Claude Code's login expired: said once, its claudes named
+
+### New
+- **When Claude Code's login expires, asctl says so.** When its login expires (or reaches its
+  time limit), claudes lose remote control one at a time, each writing "Remote Control
+  disconnected — OAuth token unavailable — run /login to restore Remote Control" in its
+  conversation, while others keep it for hours. Nothing said so: remote control was just gone.
+  The watcher now logs one `logout` event when the first running claude shows it and one `login`
+  event when a new login ends it, and the page shows one amber note naming up to three of those
+  claudes: "Claude Code's login expired at 09:37: Remote Control dropped in A, B and C. Run /login
+  in any one; they all reconnect." One /login in any claude brings remote control back in the
+  others by themselves, so asctl types nothing; the note goes as soon as those claudes have remote
+  control again or have ended, or the login is new. asctl reads only the modification time of
+  Claude Code's credentials file, never the file. Each running claude's conversation is read on
+  from where the last read stopped (kept in the watcher's `watch.json`); a first read, such as
+  right after this upgrade, takes only its last megabyte.
+
+### Fixed
+- **Turning remote control on says when Claude Code is logged out.** When claude answered
+  "/remote-control requires a claude.ai subscription. Run /login", `asctl rc ID on` and the page's
+  switch said "typed, but its session file does not show the change yet; check claude.ai". They now
+  say Claude Code is logged out, and that /login in any claude brings remote control back in all
+  of them.
+
+### Claude Code
+Checked against real conversations from a login expiry, on Claude Code 2.1.332, 2.1.334, 2.1.336
+and 2.1.353: their disconnect lines, the claudes that kept remote control, and running claudes
+getting it back by themselves after one /login elsewhere. No claude was driven for this release;
+the test suites use a fake one.
+
+### Upgrading
+Install the release as usual. Users keep their favorites, settings and event log, and run nothing
+(this release changes no unit); a running dashboard moves to it by itself, and the watcher runs it
+at its next run.
+
 ## v1.9.2 — 2026-12-22 — New session works again on a folder Claude Code has not trusted yet
 
 ### Fixed
